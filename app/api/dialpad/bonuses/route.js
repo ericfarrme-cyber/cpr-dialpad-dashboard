@@ -44,6 +44,8 @@ import { supabase } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
 import { GET as answerRateGET } from "../answer-rate-bonus/route";
 import { GET as salesGET } from "../sales/route";
+import { GET as scorecardGET } from "../scorecard/route";
+import { tierForScore } from "@/lib/tiers";
 import { cleaningCommissionApplies, NON_PHONE_BONUS_EMPLOYEE } from "@/lib/commission-rules";
 import { GET as trafficGET } from "../advanced-repair-traffic/route";
 import { GET as advancedGET } from "../../advanced-repairs/route";
@@ -343,6 +345,33 @@ async function loadPeriod(period) {
 // a soft {success:false} with zeros is exactly the June 2026 failure mode.
 // Per-repair commission inputs for a month. Same in-process call the tier
 // snapshot makes, so the two cannot read different numbers.
+// The running month's tier, from the live scorecard -- what the Dec 2-style
+// snapshot WILL write if nothing moves (Eric, 2026-11-28: "you can have it show
+// 'pacing' for the tier"). Same scorecard call and same lib/tiers.js table the
+// snapshot uses, so the pacing figure is the snapshot's figure early, not a
+// second opinion. Returns {} on failure: a missing pacing tier falls back to
+// x1, which is what the ledger showed before -- never a guess.
+async function pacingTiersForMonth(period) {
+  var d;
+  try {
+    d = await callRouteHandler(scorecardGET, "/api/dialpad/scorecard?period=" + encodeURIComponent(period));
+  } catch (e) {
+    return { status: "error", reason: "Scorecard threw: " + e.message, byName: {} };
+  }
+  if (!d || !d.success) return { status: "error", reason: "Scorecard failed: " + ((d && d.error) || "unknown"), byName: {} };
+  var byName = {};
+  (d.employeeScores || []).forEach(function(e) {
+    if (!e || !e.name || !e.hasData) return;
+    var t = tierForScore(e.overall || 0);
+    byName[e.name] = {
+      tier: t.name, multiplier: t.multiplier,
+      overall_score: Math.round(e.overall || 0),
+      pacing: true,
+    };
+  });
+  return { status: "ok", byName: byName };
+}
+
 async function salesForMonth(period) {
   var d;
   try {
@@ -699,7 +728,10 @@ function buildPerson(ctx, person, period, arForMonth, review, inProgress, sales,
   var goldStore = streakAt(sameStore, asOf, "Gold");
   var platStore = streakAt(sameStore, asOf, "Platinum");
 
-  var pay = buildPaycheck(ctx, name, period, sales, thisMonth, eligible, adv);
+  // No snapshot yet for the running month: use the pacing tier, marked as such.
+  var pacing = (!thisMonth && inProgress && ctx.pacing && ctx.pacing.byName) ? (ctx.pacing.byName[name] || null) : null;
+  var pay = buildPaycheck(ctx, name, period, sales, thisMonth || pacing, eligible, adv);
+  if (pacing) pay.tier_pacing = true;
 
   var items = [];
 
@@ -981,8 +1013,10 @@ function buildPerson(ctx, person, period, arForMonth, review, inProgress, sales,
     role: person.role || null,
     bonus_eligible: eligible,
     has_month: !!thisMonth,
-    score: thisMonth ? thisMonth.overall_score : null,
-    tier: thisMonth ? thisMonth.tier : null,
+    score: thisMonth ? thisMonth.overall_score : (pacing ? pacing.overall_score : null),
+    tier: thisMonth ? thisMonth.tier : (pacing ? pacing.tier : null),
+    // True when tier/score are the live scorecard, not a locked snapshot.
+    tier_pacing: !!pacing,
     multiplier: thisMonth ? thisMonth.multiplier : null,
     commission: thisMonth ? {
       base: money(thisMonth.base_commission),
@@ -1221,6 +1255,7 @@ export async function GET(request) {
       var review = reviewBonusForPeriod(ctx, period);
 
       var inProgress = period === currentPeriod();
+      if (inProgress) ctx.pacing = await pacingTiersForMonth(period);
       var people = ctx.roster.map(function(p) {
         return buildPerson(ctx, p, period, ar, review, inProgress, sales, adv);
       });

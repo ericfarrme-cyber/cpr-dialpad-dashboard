@@ -336,7 +336,7 @@ function PaycheckBlock({ pay }) {
         }}>
           <span style={{ color: "var(--text-body)", fontSize: 11.5, fontWeight: 700, flex: "1 1 170px" }}>Tier multiplier</span>
           <span style={{ color: "var(--text-muted)", fontSize: 10.5, flex: "1 1 150px" }}>
-            {pay.tier ? pay.tier + " " + "\u00d7" + pay.multiplier + " on " + money(pay.base) : "no tier this month"}
+            {pay.tier ? pay.tier + " " + "\u00d7" + pay.multiplier + " on " + money(pay.base) + (pay.tier_pacing ? " · pacing — locks when the month's snapshot runs" : "") : "no tier this month"}
           </span>
           <span style={{ color: pay.tier_bonus > 0 ? (TIER_COLOR[pay.tier] || "var(--text-primary)") : "var(--text-muted)", fontSize: 11.5, fontWeight: 800, fontVariantNumeric: "tabular-nums", minWidth: 70, textAlign: "right" }}>
             {money(pay.tier_bonus)}
@@ -433,6 +433,7 @@ function PersonCard({ p, period, index, canPay, onAction, busyKey }) {
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span style={{ color: "var(--text-primary)", fontSize: 15, fontWeight: 800 }}>{p.name}</span>
             <TierBadge tier={p.tier} score={p.score} />
+            {p.tier_pacing && <span style={{ color: "var(--text-muted)", fontSize: 10.5, marginLeft: 6 }}>pacing</span>}
             {!p.bonus_eligible && (
               <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text-muted)", border: "1px solid var(--border)", borderRadius: 999, padding: "2px 8px" }}>
                 salaried · no per-repair bonus

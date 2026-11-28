@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { GET as scorecardGET } from "../scorecard/route";
+import { TIER_THRESHOLDS, tierForScore } from "@/lib/tiers";
 import { GET as salesGET } from "../sales/route";
 
 // Vercel serverless functions cannot reliably HTTP-call themselves, so sibling
@@ -14,26 +15,13 @@ async function callRouteHandler(handler, path) {
 }
 
 // ── Tier definitions (must match MyPerformanceTab.js) ───────────────────────
-var TIER_THRESHOLDS = [
-  { name: "Diamond",  min: 85, multiplier: 1.50, ptoPerMonth: 1 },
-  { name: "Platinum", min: 70, multiplier: 1.50, ptoPerMonth: 0 },
-  { name: "Gold",     min: 55, multiplier: 1.25, ptoPerMonth: 0 },
-  { name: "Silver",   min: 40, multiplier: 1.00, ptoPerMonth: 0 },
-  { name: "Bronze",   min: 0,  multiplier: 1.00, ptoPerMonth: 0 },
-];
+// The table lives in lib/tiers.js (one copy, shared with the Bonus Ledger).
 
 // Event types that are celebrations. Other routes write non-celebration rows
 // into `tier_celebrations` (it doubles as the bonus payment ledger), so the
 // queue must not assume every row in the table belongs to it.
 var CELEBRATION_EVENT_TYPES = ["tier_up", "gold_streak", "platinum_streak", "diamond_plaque"];
 
-function tierForScore(score) {
-  score = score || 0;
-  for (var i = 0; i < TIER_THRESHOLDS.length; i++) {
-    if (score >= TIER_THRESHOLDS[i].min) return TIER_THRESHOLDS[i];
-  }
-  return TIER_THRESHOLDS[TIER_THRESHOLDS.length - 1];
-}
 
 function tierRank(tierName) {
   // Higher number = higher tier. Used for "tier or better" checks.
