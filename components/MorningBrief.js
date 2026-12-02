@@ -164,6 +164,9 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
       // bonus fetch was: inserting one mid-array renumbers every res[N] below
       // it and silently rewires the other reads.
       fetch("/api/dialpad/discounts?action=waived&date=" + yKey).then(function (r) { return r.json(); }),
+      // Cash close-outs, last 7 days. Admin/manager only (403 otherwise).
+      // Appended at the END for the same reason as the two above.
+      af("/api/dialpad/cash-closeout?action=list&from=" + (function () { var d = new Date(yKey + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 6); return d.toISOString().slice(0, 10); })() + "&to=" + yKey).then(function (r) { return r.json(); }),
     ]).then(function (res) {
       if (cancelled) return;
       var out = { loading: false, date: yKey, stores: {}, missing: [] };
@@ -250,6 +253,10 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
       // in the Discounts card above.
       var wv = res[10].status === "fulfilled" ? res[10].value : null;
       out.waived = wv && wv.success ? wv : null;
+      // Close-outs: flagged nights not yet reviewed, and nights nobody entered.
+      // A 403 (not a manager) simply hides the card; any other failure is named.
+      var co = res[11] && res[11].status === "fulfilled" ? res[11].value : null;
+      out.closeouts = co && co.success && !co.not_configured ? co : null;
       if (!out.waived) out.missing.push("waived");
 
       var bn = res[9].status === "fulfilled" ? res[9].value : null;
@@ -522,6 +529,29 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
                 </div>
               )}
               {state.discounts.lines.length === 0 && <div style={{ marginTop: 8, color: GREEN, fontSize: 12 }}>Nothing rung under list yesterday.</div>}
+            </div>
+          )}
+
+          {/* cash close-outs — flagged and missing nights, last 7 days */}
+          {state.closeouts && (state.closeouts.flagged > 0 || state.closeouts.missing.length > 0) && (
+            <div style={{ background: RAISED, border: "1px solid " + LINE, borderLeft: "3px solid " + (state.closeouts.flagged > 0 ? RED : GOLD), borderRadius: 11, padding: "12px 14px", marginTop: 10 }}>
+              <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: ".11em", textTransform: "uppercase", color: MUTED, marginBottom: 8 }}>
+                Cash close-outs · last 7 days
+              </div>
+              {state.closeouts.rows.filter(function (r) { return r.status === "flagged"; }).map(function (r) {
+                return (
+                  <div key={r.id} style={{ fontSize: 13, color: INK, marginBottom: 4 }}>
+                    <b style={{ color: RED }}>{r.store.charAt(0).toUpperCase() + r.store.slice(1)} · {r.business_date}</b>{" — "}
+                    {(r.flag_reasons || []).join(", ") || "flagged"} <span style={{ color: MUTED }}>({r.closed_by})</span>
+                  </div>
+                );
+              })}
+              {state.closeouts.missing.length > 0 && (
+                <div style={{ fontSize: 13, color: INK2, marginTop: 4 }}>
+                  No close-out entered: {state.closeouts.missing.map(function (m) { return m.store.charAt(0).toUpperCase() + m.store.slice(1) + " " + m.business_date.slice(5); }).join(" · ")}
+                </div>
+              )}
+              <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>Open the Cash &amp; Controls tab to see the screenshots and mark a night reviewed.</div>
             </div>
           )}
 

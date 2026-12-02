@@ -1,0 +1,344 @@
+// Nightly cash + card close-out (11-16 meeting, Eric + Matt; tolerance $10,
+// Eric 2026-11-28). Tables: sql/migration_cash_controls.sql.
+//
+// The closer, on the store computer at close:
+//   1. counts the drawer into RepairQ's VCT (coins included),
+//   2. pastes the VCT Reconciliation Report screenshot,
+//   3. pastes Square's Sales Summary filtered to THIS store's reader (device
+//      nickname -- Square's location names are swapped; the device names are
+//      right), whose "Items" line should equal RepairQ's card total (the 2.8%
+//      card surcharge is a service charge, not an item),
+//   4. writes the cash on the envelope and ticks that they did,
+//   5. submits. Anything off by more than the tolerance is FLAGGED and Matt
+//      sees it on his next login; the closer is told on screen to message him.
+//
+// The screenshots are READ by the model and every figure lands in an editable
+// box -- nothing is saved until a person presses Submit, and every figure on
+// the saved row is one a person looked at. If a screenshot cannot be read the
+// boxes are typed by hand and the row says so (square_source = 'typed').
+//
+// Loud failures throughout (CLAUDE.md rule 3): a failed read, upload or save
+// is an error on screen, never a quiet zero.
+import { NextResponse } from "next/server";
+import { supabase } from "@/lib/supabase";
+import { requireAuth } from "@/lib/auth";
+import { AI_MODEL, isMissingTable } from "@/lib/constants";
+import { indyToday } from "@/lib/review-bonus";
+import { holidaysFor } from "@/lib/store-closures";
+
+export const dynamic = "force-dynamic";
+
+var STORES = ["fishers", "bloomington", "indianapolis"];
+var STORE_LABEL = { fishers: "Fishers", bloomington: "Bloomington", indianapolis: "Indianapolis" };
+// Square device nicknames, as Matt read them off Square on 11-16.
+var SQUARE_DEVICE = { fishers: "CPR Fishers", bloomington: "CPR Bloomington", indianapolis: "CPR Indy" };
+var TOLERANCE = 10;           // dollars, cash and card alike (Eric, 2026-11-28)
+var FEATURE_START = "2026-12-02"; // no night before this can be "missing"
+var BUCKET = "cash-controls";
+
+function json(d, s) { return NextResponse.json(d, { status: s || 200 }); }
+function num(v) {
+  if (v === null || v === undefined || v === "") return null;
+  var n = parseFloat(String(v).replace(/[$,\s]/g, ""));
+  return isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+function addDays(ymd, n) {
+  var d = new Date(ymd + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// ── what the two screenshots should yield ────────────────────────────────────
+var VCT_PROMPT = 'This is a screenshot of a RepairQ cash drawer "Reconciliation Report" (a VCT close). ' +
+  'Read it exactly; do not guess. Reply with ONLY a JSON object, no prose:\n' +
+  '{\n' +
+  '  "location": "the store name printed top-left, e.g. CPR Bloomington",\n' +
+  '  "opened_at": "as printed", "closed_at": "as printed", "closed_by": "as printed",\n' +
+  '  "beginning_balance": number,\n' +
+  '  "cash_net_collected": number   // the CASH row, Net Collected column, bottom table\n' +
+  '  "cash_counted_total": number   // the CASH row, Counted Totals column (includes the beginning balance)\n' +
+  '  "cash_over_short": number      // the CASH row, Over/Short; negative if in parentheses\n' +
+  '  "card_net_collected": number   // the CREDIT CARD row, Net Collected column\n' +
+  '  "card_transactions": number or null,\n' +
+  '  "notes": "anything unclear, cut off or unusual"\n' +
+  '}\n' +
+  'Amounts in parentheses are negative. Use null for anything not visible. If this is not a RepairQ Reconciliation Report, set every number to null and say so in notes.';
+
+var SQUARE_PROMPT = 'This is a screenshot of Square\'s Sales Summary report. Read it exactly; do not guess. ' +
+  'Reply with ONLY a JSON object, no prose:\n' +
+  '{\n' +
+  '  "date_shown": "the date or range the report covers, as printed",\n' +
+  '  "filters_shown": "every filter visible, especially a device / device nickname filter, as printed; empty string if none visible",\n' +
+  '  "device_filter": "the device nickname the report is filtered to, or null if it is not filtered by device",\n' +
+  '  "gross_sales": number, "items": number, "service_charges": number,\n' +
+  '  "returns": number, "discounts": number, "net_sales": number,\n' +
+  '  "orders": number or null,\n' +
+  '  "notes": "anything unclear, cut off or unusual"\n' +
+  '}\n' +
+  'Use null for anything not visible. If this is not a Square Sales Summary, set every number to null and say so in notes.';
+
+async function readScreenshot(image, prompt) {
+  var apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
+  var res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({
+      model: AI_MODEL, max_tokens: 1500,
+      messages: [{ role: "user", content: [
+        { type: "image", source: { type: "base64", media_type: image.media_type || "image/png", data: image.data } },
+        { type: "text", text: prompt },
+      ] }],
+    }),
+  });
+  if (!res.ok) {
+    var t = await res.text();
+    var msg = "Screenshot reader failed (" + res.status + ")";
+    try { var ej = JSON.parse(t); msg = (ej.error && ej.error.message) || msg; } catch (e) { /* keep status */ }
+    throw new Error(msg);
+  }
+  var out = await res.json();
+  var text = "";
+  (out.content || []).forEach(function(c) { if (c.type === "text") text += c.text; });
+  text = text.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  var m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error("Could not read the screenshot. The reader said: " + text.slice(0, 160));
+  return JSON.parse(m[0]);
+}
+
+function storeFromText(s) {
+  var t = String(s || "").toLowerCase();
+  if (/fisher/.test(t)) return "fishers";
+  if (/bloom/.test(t)) return "bloomington";
+  if (/indy|indianapolis/.test(t)) return "indianapolis";
+  return null;
+}
+
+// What the closer should be told about a screenshot BEFORE they submit.
+function vctWarnings(x, store) {
+  var w = [];
+  var at = storeFromText(x.location);
+  if (!x.location) w.push("Couldn't see the store name on the report.");
+  else if (at && at !== store) w.push("This report is for " + STORE_LABEL[at] + ", not " + STORE_LABEL[store] + ".");
+  if (x.cash_net_collected === null || x.cash_net_collected === undefined) w.push("Couldn't read the cash Net Collected.");
+  if (x.card_net_collected === null || x.card_net_collected === undefined) w.push("Couldn't read the credit card Net Collected.");
+  return w;
+}
+function squareWarnings(x, store) {
+  var w = [];
+  var dev = storeFromText(x.device_filter);
+  if (!x.device_filter) w.push("The Square report isn't filtered to a card reader. Filter it to " + SQUARE_DEVICE[store] + " and screenshot again — otherwise it shows every store.");
+  else if (dev && dev !== store) w.push("The Square report is filtered to " + x.device_filter + ", not " + SQUARE_DEVICE[store] + ".");
+  if (x.items === null || x.items === undefined) w.push("Couldn't read the Items line.");
+  return w;
+}
+
+// status of a saved night: ok, or flagged with the reasons
+function judge(row) {
+  var why = [];
+  var tol = row.tolerance != null ? Number(row.tolerance) : TOLERANCE;
+  if (row.repairq_cash == null || row.cash_counted == null) why.push("cash figures missing");
+  else if (Math.abs(row.cash_counted - row.repairq_cash) > tol) why.push("cash off by $" + Math.abs(row.cash_counted - row.repairq_cash).toFixed(2));
+  if (row.repairq_card == null || row.square_items == null) why.push("card figures missing");
+  else if (Math.abs(row.square_items - row.repairq_card) > tol) why.push("card off by $" + Math.abs(row.square_items - row.repairq_card).toFixed(2));
+  if (row.envelope_amount != null && row.cash_counted != null && Math.abs(row.envelope_amount - row.cash_counted) > 0.005) {
+    why.push("envelope says $" + row.envelope_amount.toFixed(2) + " but $" + row.cash_counted.toFixed(2) + " was counted");
+  }
+  if (!row.written_on_envelope) why.push("not confirmed as written on the envelope");
+  return why;
+}
+
+async function uploadShot(store, date, kind, image) {
+  if (!image || !image.data) return null;
+  var ext = /jpe?g/.test(image.media_type || "") ? "jpg" : /webp/.test(image.media_type || "") ? "webp" : "png";
+  var path = store + "/" + date + "/" + kind + "-" + Date.now() + "." + ext;
+  var buf = Buffer.from(image.data, "base64");
+  if (buf.length > 8 * 1024 * 1024) throw new Error("Screenshot is too large (over 8 MB)");
+  var { error } = await supabase.storage.from(BUCKET).upload(path, buf, { contentType: image.media_type || "image/png", upsert: false });
+  if (error) throw new Error("Could not save the " + kind + " screenshot: " + error.message);
+  return path;
+}
+
+// ── GET ─────────────────────────────────────────────────────────────────────
+export async function GET(request) {
+  try {
+    var { searchParams } = new URL(request.url);
+    var action = searchParams.get("action") || "status";
+
+    // Has this store closed out for this day yet? Any signed-in user -- it is
+    // the closer's own screen.
+    if (action === "status") {
+      var g1 = await requireAuth(request, {});
+      if (!g1.authorized) return g1.response;
+      var store = searchParams.get("store");
+      var date = searchParams.get("date") || indyToday();
+      if (STORES.indexOf(store) < 0) return json({ success: false, error: "unknown store" }, 400);
+      var { data: row, error: e1 } = await supabase.from("cash_closeouts")
+        .select("id,store,business_date,closed_by,status,created_at,updated_at,cash_variance,card_variance")
+        .eq("store", store).eq("business_date", date).maybeSingle();
+      if (e1 && isMissingTable(e1)) return json({ success: true, not_configured: true, existing: null, tolerance: TOLERANCE, square_device: SQUARE_DEVICE[store] });
+      if (e1) return json({ success: false, error: e1.message }, 500);
+      return json({ success: true, existing: row || null, tolerance: TOLERANCE, square_device: SQUARE_DEVICE[store], today: indyToday() });
+    }
+
+    // Every night in a window, every store, with what is missing. Admin and
+    // manager only: these are cash figures.
+    if (action === "list") {
+      var g2 = await requireAuth(request, { requiredRoles: ["admin", "manager"] });
+      if (!g2.authorized) return g2.response;
+      var today = indyToday();
+      var to = searchParams.get("to") || today;
+      var from = searchParams.get("from") || addDays(to, -13);
+      var { data: rows, error: e2 } = await supabase.from("cash_closeouts")
+        .select("*").gte("business_date", from).lte("business_date", to)
+        .order("business_date", { ascending: false }).limit(2000);
+      if (e2 && isMissingTable(e2)) return json({ success: true, not_configured: true, rows: [], missing: [] });
+      if (e2) return json({ success: false, error: e2.message }, 500);
+
+      // Screenshot links, signed for an hour -- the bucket is private.
+      for (var i = 0; i < (rows || []).length; i++) {
+        var r = rows[i];
+        r.flag_reasons = r.status === "flagged" ? judge(r) : [];
+        for (var k of ["vct_screenshot_path", "square_screenshot_path"]) {
+          if (!r[k]) continue;
+          var { data: su } = await supabase.storage.from(BUCKET).createSignedUrl(r[k], 3600);
+          r[k.replace("_path", "_url")] = su ? su.signedUrl : null;
+        }
+      }
+
+      // Missing nights: a past day, on or after the feature started, not a
+      // store closure or holiday, with no close-out. Today is never missing
+      // until it is over.
+      var { data: closures, error: e3 } = await supabase.from("store_closures").select("store,closure_date");
+      if (e3 && !isMissingTable(e3)) return json({ success: false, error: e3.message }, 500);
+      var closed = {};
+      (closures || []).forEach(function(c) { closed[c.store + "|" + String(c.closure_date).slice(0, 10)] = true; });
+      var holidays = {};
+      [Number(from.slice(0, 4)), Number(to.slice(0, 4))].forEach(function(y) {
+        (holidaysFor(y) || []).forEach(function(h) { holidays[h.date] = true; });
+      });
+      var have = {};
+      (rows || []).forEach(function(r) { have[r.store + "|" + r.business_date] = true; });
+      var missing = [];
+      for (var d = (from > FEATURE_START ? from : FEATURE_START); d <= to && d < today; d = addDays(d, 1)) {
+        STORES.forEach(function(s) {
+          if (have[s + "|" + d] || closed[s + "|" + d] || holidays[d]) return;
+          missing.push({ store: s, business_date: d });
+        });
+      }
+      return json({
+        success: true, from: from, to: to, today: today, tolerance: TOLERANCE,
+        rows: rows || [], missing: missing,
+        flagged: (rows || []).filter(function(r) { return r.status === "flagged"; }).length,
+        feature_start: FEATURE_START,
+      });
+    }
+
+    return json({ success: false, error: "unknown action: " + action }, 400);
+  } catch (e) {
+    console.error("[cash-closeout] GET failed:", e.message);
+    return json({ success: false, error: e.message }, 500);
+  }
+}
+
+// ── POST ────────────────────────────────────────────────────────────────────
+export async function POST(request) {
+  try {
+    var body = await request.json();
+    var action = body && body.action;
+
+    // Read one screenshot. Nothing is saved.
+    if (action === "read") {
+      var g1 = await requireAuth(request, {});
+      if (!g1.authorized) return g1.response;
+      var store = body.store;
+      if (STORES.indexOf(store) < 0) return json({ success: false, error: "unknown store" }, 400);
+      if (!body.image || !body.image.data) return json({ success: false, error: "no screenshot" }, 400);
+      var kind = body.kind === "square" ? "square" : "vct";
+      var x = await readScreenshot(body.image, kind === "square" ? SQUARE_PROMPT : VCT_PROMPT);
+      var fields, warnings;
+      if (kind === "vct") {
+        var begin = num(x.beginning_balance), counted = num(x.cash_counted_total);
+        fields = {
+          repairq_cash: num(x.cash_net_collected),
+          // the envelope is what came IN today: counted drawer minus the float
+          cash_counted: counted !== null && begin !== null ? Math.round((counted - begin) * 100) / 100 : null,
+          repairq_card: num(x.card_net_collected),
+        };
+        warnings = vctWarnings(x, store);
+        if (counted !== null && begin === null) warnings.push("Couldn't read the beginning balance, so the counted cash for the envelope needs typing.");
+      } else {
+        fields = { square_items: num(x.items) };
+        warnings = squareWarnings(x, store);
+      }
+      if (x.notes) warnings.push("Reader's note: " + String(x.notes).slice(0, 200));
+      return json({ success: true, kind: kind, fields: fields, warnings: warnings, raw: x });
+    }
+
+    // Save (or correct) tonight's close-out.
+    if (action === "submit") {
+      var g2 = await requireAuth(request, {});
+      if (!g2.authorized) return g2.response;
+      var s = body.store;
+      if (STORES.indexOf(s) < 0) return json({ success: false, error: "unknown store" }, 400);
+      var date = String(body.business_date || indyToday()).slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ success: false, error: "business_date must be YYYY-MM-DD" }, 400);
+      if (date > indyToday()) return json({ success: false, error: "That date is in the future." }, 400);
+      var closedBy = String(body.closed_by || "").trim();
+      if (!closedBy) return json({ success: false, error: "Pick who closed." }, 400);
+
+      var row = {
+        store: s, business_date: date, closed_by: closedBy,
+        submitted_by_email: g2.result.email || null,
+        repairq_cash: num(body.repairq_cash), cash_counted: num(body.cash_counted),
+        envelope_amount: num(body.envelope_amount),
+        written_on_envelope: body.written_on_envelope === true,
+        repairq_card: num(body.repairq_card), square_items: num(body.square_items),
+        square_source: ["screenshot", "typed", "api"].indexOf(body.square_source) >= 0 ? body.square_source : "typed",
+        tolerance: TOLERANCE,
+        extracted: body.extracted || null,
+        note: body.note ? String(body.note).slice(0, 1000) : null,
+        updated_at: new Date().toISOString(),
+      };
+      row.vct_screenshot_path = await uploadShot(s, date, "vct", body.vct_image);
+      row.square_screenshot_path = await uploadShot(s, date, "square", body.square_image);
+      // A correction that does not re-paste keeps the screenshots it had.
+      if (!row.vct_screenshot_path) delete row.vct_screenshot_path;
+      if (!row.square_screenshot_path) delete row.square_screenshot_path;
+
+      var why = judge(row);
+      row.status = why.length ? "flagged" : "ok";
+      // A correction clears an earlier review -- the night is judged afresh.
+      row.reviewed_by = null; row.reviewed_at = null; row.review_note = null;
+
+      var { data: saved, error: se } = await supabase.from("cash_closeouts")
+        .upsert(row, { onConflict: "store,business_date" }).select("*").single();
+      if (se) {
+        return json({
+          success: false,
+          error: isMissingTable(se) ? "Close-outs can't be saved until sql/migration_cash_controls.sql is run." : se.message,
+        }, isMissingTable(se) ? 503 : 500);
+      }
+      return json({ success: true, closeout: saved, flag_reasons: why, tolerance: TOLERANCE });
+    }
+
+    // Matt (or Eric) has looked at a flagged night and says what happened.
+    if (action === "review") {
+      var g3 = await requireAuth(request, { requiredRoles: ["admin", "manager"] });
+      if (!g3.authorized) return g3.response;
+      var id = parseInt(body.id, 10);
+      if (!id) return json({ success: false, error: "id is required" }, 400);
+      var note = String(body.review_note || "").trim();
+      if (!note) return json({ success: false, error: "Say what happened — the note is the record." }, 400);
+      var { data: rv, error: re } = await supabase.from("cash_closeouts")
+        .update({ status: "reviewed", reviewed_by: g3.result.name || g3.result.email, reviewed_at: new Date().toISOString(), review_note: note.slice(0, 1000) })
+        .eq("id", id).select("*").single();
+      if (re) return json({ success: false, error: re.message }, 500);
+      return json({ success: true, closeout: rv });
+    }
+
+    return json({ success: false, error: "unknown action: " + action }, 400);
+  } catch (e) {
+    console.error("[cash-closeout] POST failed:", e.message);
+    return json({ success: false, error: e.message }, 500);
+  }
+}
