@@ -69,7 +69,8 @@ var SQUARE_PROMPT = 'This is a screenshot of Square\'s Sales Summary report. Rea
   '{\n' +
   '  "date_shown": "the date or range the report covers, as printed",\n' +
   '  "filters_shown": "every filter visible, especially a device / device nickname filter, as printed; empty string if none visible",\n' +
-  '  "device_filter": "the device nickname the report is filtered to, or null if it is not filtered by device",\n' +
+  '  "device_filter": "the device nickname the report is filtered to if its NAME is visible, else null",\n' +
+  '  "device_filter_count": "if a device-nickname filter chip shows a count such as 1/3 device nicknames, that text exactly; else null",\n' +
   '  "gross_sales": number, "items": number, "service_charges": number,\n' +
   '  "returns": number, "discounts": number, "net_sales": number,\n' +
   '  "orders": number or null,\n' +
@@ -127,8 +128,20 @@ function vctWarnings(x, store) {
 function squareWarnings(x, store) {
   var w = [];
   var dev = storeFromText(x.device_filter);
-  if (!x.device_filter) w.push("The Square report isn't filtered to a card reader. Filter it to " + SQUARE_DEVICE[store] + " and screenshot again — otherwise it shows every store.");
-  else if (dev && dev !== store) w.push("The Square report is filtered to " + x.device_filter + ", not " + SQUARE_DEVICE[store] + ".");
+  // Square's filter chip usually reads "1/3 device nicknames" and does not
+  // name the terminal, so a one-terminal filter is accepted with a reminder;
+  // only a report with no device filter at all is the real problem.
+  var count = String(x.device_filter_count || "");
+  var oneOf = /^\s*1\s*\/\s*\d+/.test(count);
+  if (x.device_filter) {
+    if (dev && dev !== store) w.push("The Square report is filtered to " + x.device_filter + ", not " + SQUARE_DEVICE[store] + ".");
+  } else if (oneOf) {
+    w.push("Square is filtered to one terminal but the screenshot doesn't say which. Make sure it is " + SQUARE_DEVICE[store] + ".");
+  } else if (count) {
+    w.push("Square is filtered to " + count + " — it should be only " + SQUARE_DEVICE[store] + ".");
+  } else {
+    w.push("The Square report isn't filtered to a terminal. Filter by → Device nickname → " + SQUARE_DEVICE[store] + ", then screenshot again — otherwise it shows every store.");
+  }
   if (x.items === null || x.items === undefined) w.push("Couldn't read the Items line.");
   return w;
 }
