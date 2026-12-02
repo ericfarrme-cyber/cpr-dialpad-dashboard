@@ -30,8 +30,9 @@ export const dynamic = "force-dynamic";
 
 var STORES = ["fishers", "bloomington", "indianapolis"];
 var STORE_LABEL = { fishers: "Fishers", bloomington: "Bloomington", indianapolis: "Indianapolis" };
-// Square device nicknames, as Matt read them off Square on 11-16.
-var SQUARE_DEVICE = { fishers: "CPR Fishers", bloomington: "CPR Bloomington", indianapolis: "CPR Indy" };
+// Square device nicknames, exactly as Square's Device nickname filter lists
+// them (read off Square 2026-12-02 -- note the underscore in Bloomington's).
+var SQUARE_DEVICE = { fishers: "CPR Fishers Terminal", bloomington: "CPR_Bloomington Terminal", indianapolis: "CPR Indy Terminal" };
 var TOLERANCE = 10;           // dollars, cash and card alike (Eric, 2026-11-28)
 var FEATURE_START = "2026-12-02"; // no night before this can be "missing"
 var BUCKET = "cash-controls";

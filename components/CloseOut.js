@@ -297,7 +297,7 @@ export default function CloseOut() {
       </Step>
 
       <Step n={3} title="Screenshot Square's Sales Summary for your card reader"
-        sub={"Square → Reports → Sales Summary, today, filtered by device to " + (sqDevice || "your store's reader") + ". Use the device filter — Square's location names are mixed up. Paste it here."}
+        sub={"Square → Reports → Sales Summary for today. Filter by → Device nickname → tick only " + (sqDevice || "your store's terminal") + " (not the location filter — Square's location names are mixed up). Screenshot the summary and paste it here."}
         done={f.square_items !== ""}>
         <Drop title="Square sales summary" image={sqImg} onImage={function(file) { readShot("square", file); }} />
         {reading === "square" ? <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Reading the screenshot…</div> : null}
