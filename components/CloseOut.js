@@ -12,7 +12,7 @@ var STORE_LABEL = { fishers: "Fishers", bloomington: "Bloomington", indianapolis
 var STORE_COLOR = { fishers: "#E03E3E", bloomington: "#1A9E8F", indianapolis: "#D4A017" };
 
 function todayISO() { return new Date().toLocaleDateString("en-CA", { timeZone: "America/Indiana/Indianapolis" }); }
-function money(n) { return n === null || n === undefined || n === "" || !isFinite(Number(n)) ? "—" : "$" + Number(n).toFixed(2); }
+function money(n) { return n === null || n === undefined || n === "" || !isFinite(Number(n)) ? "—" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function numOrNull(v) { if (v === "" || v === null || v === undefined) return null; var n = parseFloat(String(v).replace(/[$,\s]/g, "")); return isFinite(n) ? n : null; }
 function card(extra) { return Object.assign({ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: "16px 18px" }, extra || {}); }
 var label = { display: "block", fontSize: 11, fontWeight: 700, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 5 };

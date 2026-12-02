@@ -11,8 +11,8 @@ var STORES = ["fishers", "bloomington", "indianapolis"];
 var STORE_LABEL = { fishers: "Fishers", bloomington: "Bloomington", indianapolis: "Indianapolis" };
 var STORE_COLOR = { fishers: "#E03E3E", bloomington: "#1A9E8F", indianapolis: "#D4A017" };
 
-function money(n) { return n === null || n === undefined || !isFinite(Number(n)) ? "—" : "$" + Number(n).toFixed(2); }
-function signed(n) { if (n === null || n === undefined) return "—"; var v = Number(n); return (v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(v).toFixed(2); }
+function money(n) { return n === null || n === undefined || !isFinite(Number(n)) ? "—" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function signed(n) { if (n === null || n === undefined) return "—"; var v = Number(n); return (v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function card(extra) { return Object.assign({ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px" }, extra || {}); }
 function dayLabel(ymd) { var d = new Date(ymd + "T12:00:00Z"); return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }); }
 

@@ -284,7 +284,10 @@ export async function POST(request) {
         fields = { square_items: num(x.items) };
         warnings = squareWarnings(x, store);
       }
-      if (x.notes) warnings.push("Reader's note: " + String(x.notes).slice(0, 200));
+      // The reader's free-text notes stay in `raw` (and on the saved row), not
+      // in the warnings: on the first real screenshot they were three lines of
+      // commentary under two correct figures, which teaches people to ignore
+      // the warning box.
       return json({ success: true, kind: kind, fields: fields, warnings: warnings, raw: x });
     }
 
