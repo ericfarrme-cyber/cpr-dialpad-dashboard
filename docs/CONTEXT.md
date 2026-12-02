@@ -1622,6 +1622,25 @@ sale read now counts bookings by `date_set` (the day booked). Verified live: Ind
     migration is missing. Tested offline on live November data: no decisions → $0 paid / $210 waiting; all
     confirmed → $210 exactly as before; rejecting Alec on the 11-04 two-name review → Andrew $20, Alec $0.
 
+10bn. **Nightly cash + card close-out — SHIPPED 2026-12-02** (`58b0508`, `15f0255`, `739d333`, `1525d16`).
+`sql/migration_cash_controls.sql` **run by Eric 2026-12-02** (`cash_closeouts`, `cash_pickups`, private bucket
+`cash-controls`, RLS on both + on `review_credit_decisions`, which had been created without it — verified the
+public key is now refused: insert 42501). `/closeout` (any signed-in role, "🔒 Close out" on the store dashboard
+header): store/date/closer, paste the RepairQ VCT Reconciliation Report and Square's Sales Summary, figures read
+into editable boxes, live cash/card check (tolerance **$10**), envelope amount + "I wrote it on the envelope",
+submit; over $10 → `flagged`, closer told to message Matt. **Cash & Controls** tab (admin/manager): flagged first
+with "Mark reviewed" (note required), missing nights from 2026-12-02 (holidays + `store_closures` excluded), every
+night with screenshots. Morning Brief card for flagged/missing in the last 7 days.
+  • **First real test, 2026-12-02, recording the walkthrough** (Bloomington VCT of 11-15 + Square filtered to the
+    terminal): reader got RepairQ cash $0, counted $0 (the $462 float taken off), card $1,005.10, and Square Items
+    **$1,005.10 — an exact match**, 7 orders = 7 card transactions. The demo row and its screenshots were deleted.
+  • **Square's real terminal nicknames:** "CPR Fishers Terminal", "CPR_Bloomington Terminal" (underscore), "CPR Indy
+    Terminal". Filter by → **Device nickname**. ⚠ The filter chip reads **"1/3 device nicknames"** and never names
+    the terminal, so a screenshot cannot prove which reader was picked — accepted with a "make sure it is X" reminder.
+  • **Matt's pickup reconciliation** (`cash_pickups`) — table exists, screen NOT built yet. Then the inventory
+    managers' shrinkage/damage uploads. Square API still "maybe" (Eric).
+  • November tier snapshot ran on schedule 2026-12-02: Alyssa Gold 63, Alec Gold 56, Duncan Gold 55, the rest Silver.
+
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
 12. **Console demand analytics.** Keyword/device extraction from call transcripts ("how many PS5 opportunity calls in Indy this month?") surfaced on the Advanced Repair tab → answers whether the constraint is call volume (marketing) vs conversion (pricing/turnaround/phone skills).
