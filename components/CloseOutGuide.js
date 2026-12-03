@@ -115,10 +115,7 @@ export default function CloseOutGuide() {
       </div>
 
       <Section id="video" kicker="Watch once" title="The walkthrough">
-        <Video video={videos && videos.team} error={err} size="18 MB" length="3 min 51 s" />
-        <div style={{ fontSize: 13.5, color: "var(--text-secondary)", borderLeft: "3px solid var(--orange)", padding: "4px 0 4px 12px", lineHeight: 1.55 }}>
-          <B>Two things changed after this was recorded.</B> With your store's own Square login you skip the Filter by / Device nickname part. And in step 5 you type the cash you <B>drop</B> in the envelope, not the day's takings. The steps below are current.
-        </div>
+        <Video video={videos && videos.team} error={err} size="17 MB" length="3 min 42 s" />
       </Section>
 
       <Section id="before" kicker="Before you start" title="Have these open">
@@ -213,7 +210,7 @@ export default function CloseOutGuide() {
 
       {isManager ? (
         <Section id="manager" kicker="Managers" title="Reviewing close-outs">
-          <Video video={videos && videos.manager} error={err} size="5 MB" length="1 min 19 s" />
+          <Video video={videos && videos.manager} error={err} size="6 MB" length="1 min 20 s" />
           <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6, fontSize: 15, lineHeight: 1.55, color: "var(--text-secondary)" }}>
             <li>Flagged and missing nights from the last week show on the <B>Morning Brief</B> when you log in.</li>
             <li>Main dashboard → <B>Cash & Controls</B>. Flagged nights sit at the top under <B>Needs a look</B>, with every figure, the closer's note and both screenshots.</li>
