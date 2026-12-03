@@ -350,7 +350,12 @@ export async function POST(request) {
         .order("business_date", { ascending: false }).limit(1).maybeSingle();
       if (pe && !isMissingTable(pe)) throw new Error("Could not read the previous close: " + pe.message);
       var pf = prev && prev.extracted && prev.extracted.form;
+      var pv = prev && prev.extracted && prev.extracted.vct;
       if (pf && pf.left_in_drawer != null) form.carry = { prev_date: prev.business_date, prev_left: pf.left_in_drawer };
+      // Nights saved before 2026-12-03 have no form: work it out from the report.
+      else if (pv && num(pv.cash_counted_total) !== null && prev.envelope_amount != null) {
+        form.carry = { prev_date: prev.business_date, prev_left: Math.round((num(pv.cash_counted_total) - Number(prev.envelope_amount)) * 100) / 100 };
+      }
 
       var row = {
         store: s, business_date: date, closed_by: closedBy,

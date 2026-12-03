@@ -39,6 +39,7 @@ function Row(props) {
   var begin = form.beginning_balance != null ? form.beginning_balance : (vct.beginning_balance != null ? vct.beginning_balance : null);
   var left = drawer != null && r.envelope_amount != null ? Math.round((drawer - r.envelope_amount) * 100) / 100 : null;
   var carry = form.carry;
+  var takenIn = drawer != null && begin != null ? Math.round((drawer - begin) * 100) / 100 : r.cash_counted;
   return (
     <div style={card({ borderLeft: "4px solid " + s.color, display: "grid", gap: 8, padding: "11px 14px" })}>
       <div onClick={function() { setOpen(!open); }} style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", cursor: "pointer" }}>
@@ -53,7 +54,7 @@ function Row(props) {
       {open ? (
         <div style={{ display: "grid", gap: 10, paddingTop: 4 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, fontSize: 12.5 }}>
-            {[["Drawer counted", drawer], ["Began with", begin], ["Cash taken in", r.cash_counted], ["RepairQ cash sales", r.repairq_cash],
+            {[["Drawer counted", drawer], ["Began with", begin], ["Cash taken in", takenIn], ["RepairQ cash sales", r.repairq_cash],
               ["Dropped (envelope)", r.envelope_amount], ["Left in drawer", left],
               ["RepairQ card", r.repairq_card], ["Square Items", r.square_items]].map(function(p) {
               return <div key={p[0]} style={{ background: "var(--bg-card-inner)", borderRadius: 8, padding: "7px 10px" }}>
