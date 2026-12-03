@@ -1640,6 +1640,24 @@ night with screenshots. Morning Brief card for flagged/missing in the last 7 day
   • **Matt's pickup reconciliation** (`cash_pickups`) — table exists, screen NOT built yet. Then the inventory
     managers' shrinkage/damage uploads. Square API still "maybe" (Eric).
   • November tier snapshot ran on schedule 2026-12-02: Alyssa Gold 63, Alec Gold 56, Duncan Gold 55, the rest Silver.
+  • **The envelope is the night's DROP, not the day's takings — FIXED 2026-12-03** (`59a2860`, `b13c1ff`). First real
+    night, Indy 12-02 (Matt): drawer $240, began $230, no cash sales, **$100 dropped to bring the drawer toward float,
+    $140 left**. The page assumed envelope = drawer − beginning balance ($10) and flagged a correct close; Fishers 11-15
+    (Aerick, "$300 dropped") had the same shape. Now step 2 reads **drawer counted / beginning balance / cash sales /
+    card**, step 5 asks for the **cash dropped** and shows **left in drawer for tomorrow**; a drop flags only if missing
+    (0 is fine), negative or more than the drawer held. **New overnight check:** a night's beginning balance must equal
+    what was left at the store's previous close (≤ 4 days back; pre-12-03 nights worked out from the report). Saved in
+    `extracted.form` — no migration.
+  • ⚠ **Indy's RepairQ rings Square card payments as "Other"** (12-02: Credit Card row $0, Other $1,356.04). The reader now
+    uses Other when the Credit Card row is $0 and says so; the payment-type setup at Indy should be fixed in RepairQ.
+  • **Each store now has its own Square login that only sees its location** (Matt, 12-03), so no Device-nickname filter is
+    needed; the reader warns only on a multi-location report or another store's terminal/name. The narrated videos (12-02)
+    still show the filter step and the old envelope wording — the docs carry a "changed since the video" note.
+  • **Matt's asks in his guide (suggestion + comment, 12-02):** a downloadable video (emailed 12-02 from Eric's personal
+    Gmail) and a full procedure + video **staff can open without a Claude account**. Not built — the natural home is a
+    page inside the dashboard (staff already have store logins), video in private storage behind the session; the repo
+    is public, so the video must not go in `public/`.
+  • 12-02: only Indy closed out; **Fishers and Bloomington are missing**.
 
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
