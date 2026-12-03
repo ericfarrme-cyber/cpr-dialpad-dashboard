@@ -586,7 +586,7 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
               {state.attendance.late.map(function (r) {
                 return (
                   <div key={"y" + r.shift_id} style={{ fontSize: 13, color: INK, marginBottom: 4 }}>
-                    <b>{dayName}: {r.employee}</b>{" — "}{r.store ? r.store.charAt(0).toUpperCase() + r.store.slice(1) : r.location}{", scheduled "}{r.scheduled}{r.status === "late" ? ", punched " + r.punched + " (" + r.minutes_late + " min late)" : ", no punch"}
+                    <b>{dayName}: {r.employee}</b>{" — "}{r.store ? r.store.charAt(0).toUpperCase() + r.store.slice(1) : r.location}{", scheduled "}{r.scheduled}{r.status === "late" ? ", punched " + r.punched + " (" + (r.seconds_late < 600 ? Math.floor(r.seconds_late / 60) + "m " + String(r.seconds_late % 60).padStart(2, "0") + "s" : r.minutes_late + " min") + " late)" : ", no punch"}
                     {r.timesheet_changed_by && <span style={{ color: MUTED }}>{" · timesheet changed to " + r.timesheet + " by " + r.timesheet_changed_by}</span>}
                   </div>
                 );

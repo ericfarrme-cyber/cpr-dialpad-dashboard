@@ -14,6 +14,11 @@ function card(extra) { return Object.assign({ background: "var(--bg-card)", bord
 function localToday() { return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
 function addDays(ymd, n) { var d = new Date(ymd + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function dayLabel(ymd) { return new Date(ymd + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }); }
+// Under 10 minutes the seconds matter: 5:07 late is late, "5 min" looks like it is not.
+function lateBy(r) {
+  if (r.seconds_late != null && r.seconds_late < 600) return Math.floor(r.seconds_late / 60) + "m " + String(r.seconds_late % 60).padStart(2, "0") + "s";
+  return mins(r.minutes_late);
+}
 function mins(n) { if (n === null || n === undefined) return "—"; return n >= 60 ? Math.floor(n / 60) + "h " + (n % 60) + "m" : n + " min"; }
 
 function ranges() {
@@ -216,7 +221,7 @@ export default function AttendanceTab() {
                     <td style={td}>{r.scheduled}</td>
                     <td style={td}>{r.punched || "—"}</td>
                     <td style={Object.assign({}, td, { color: r.status === "late" || r.status === "not_clocked_in" ? "var(--red)" : "var(--text-secondary)" })}>
-                      {r.status === "late" || r.status === "not_clocked_in" ? mins(r.minutes_late) : "—"}
+                      {r.status === "late" ? lateBy(r) : r.status === "not_clocked_in" ? mins(r.minutes_late) : "—"}
                     </td>
                     <td style={Object.assign({}, td, { color: s.color, fontWeight: 700 })}>{s.label}</td>
                     <td style={Object.assign({}, td, { whiteSpace: "normal", color: "var(--text-secondary)", fontSize: 12.5 })}>{note}</td>
