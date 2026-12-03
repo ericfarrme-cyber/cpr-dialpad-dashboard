@@ -49,6 +49,7 @@ function num(v) {
   var n = parseFloat(String(v).replace(/[$,\s]/g, ""));
   return isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
+function usd(n) { return "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function addDays(ymd, n) {
   var d = new Date(ymd + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
@@ -307,9 +308,9 @@ export async function POST(request) {
         if (otherNet && otherNet > 0) {
           if (!cardNet) {
             fields.repairq_card = otherNet;
-            warnings.push("RepairQ has the card payments under \"Other\", not \"Credit Card\" ($" + otherNet.toFixed(2) + "). Used that figure — tell Matt the payment type is set wrong.");
+            warnings.push("RepairQ has the card payments under \"Other\", not \"Credit Card\" (" + usd(otherNet) + "). Used that figure — tell Matt the payment type is set wrong.");
           } else {
-            warnings.push("RepairQ also shows $" + otherNet.toFixed(2) + " under \"Other\" payments. If those were card payments, add them to the card figure.");
+            warnings.push("RepairQ also shows " + usd(otherNet) + " under \"Other\" payments. If those were card payments, add them to the card figure.");
           }
         }
       } else {
