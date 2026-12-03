@@ -1654,9 +1654,13 @@ night with screenshots. Morning Brief card for flagged/missing in the last 7 day
     needed; the reader warns only on a multi-location report or another store's terminal/name. The narrated videos (12-02)
     still show the filter step and the old envelope wording — the docs carry a "changed since the video" note.
   • **Matt's asks in his guide (suggestion + comment, 12-02):** a downloadable video (emailed 12-02 from Eric's personal
-    Gmail) and a full procedure + video **staff can open without a Claude account**. Not built — the natural home is a
-    page inside the dashboard (staff already have store logins), video in private storage behind the session; the repo
-    is public, so the video must not go in `public/`.
+    Gmail) and a full procedure + video **staff can open without a Claude account** — **SHIPPED 2026-12-03 as
+    `/closeout/guide`** (`96a9b7c`, `components/CloseOutGuide.js`): every signed-in role, linked from the close-out page,
+    printable; steps, where each RepairQ number comes from, the envelope-as-drop with the Indy example, if it's red, the
+    rules; managers also get the review video. Videos sit in the private `cash-controls` bucket under `_guide/` and are
+    handed out as 6-hour signed links by `cash-closeout?action=guide` (401 without a session) — the repo is public, so
+    never `public/`. Verified in Eric's Chrome: both videos load (231 s / 79 s, 1080p), download links carry
+    `download=`, no console errors. **Keep the page in step with CloseOut.js** — it describes the rules in words.
   • 12-02: only Indy closed out; **Fishers and Bloomington are missing**.
 
 ### Priority 4 — New capabilities Matt requested
