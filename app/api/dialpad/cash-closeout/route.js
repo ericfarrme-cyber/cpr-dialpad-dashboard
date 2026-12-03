@@ -215,6 +215,27 @@ export async function GET(request) {
       return json({ success: true, existing: row || null, tolerance: TOLERANCE, square_device: SQUARE_DEVICE[store], today: indyToday() });
     }
 
+    // The how-to videos for /closeout/guide. They live in the private bucket
+    // (the repo is public and the videos show real figures), so every signed-in
+    // user gets short-lived links; the manager's review video only goes to
+    // admin and manager.
+    if (action === "guide") {
+      var gg = await requireAuth(request, {});
+      if (!gg.authorized) return gg.response;
+      var vids = [{ key: "team", path: "_guide/close-out-team.mp4", file: "Close-Out - How To.mp4" }];
+      if (gg.result.role === "admin" || gg.result.role === "manager") {
+        vids.push({ key: "manager", path: "_guide/close-out-manager.mp4", file: "Close-Out - Manager Review.mp4" });
+      }
+      var out = {};
+      for (var v of vids) {
+        var { data: play, error: pe1 } = await supabase.storage.from(BUCKET).createSignedUrl(v.path, 6 * 3600);
+        var { data: dl, error: pe2 } = await supabase.storage.from(BUCKET).createSignedUrl(v.path, 6 * 3600, { download: v.file });
+        if (pe1 || pe2) throw new Error("Could not open the " + v.key + " video: " + (pe1 || pe2).message);
+        out[v.key] = { play: play.signedUrl, download: dl.signedUrl };
+      }
+      return json({ success: true, videos: out, square_device: SQUARE_DEVICE, tolerance: TOLERANCE });
+    }
+
     // Every night in a window, every store, with what is missing. Admin and
     // manager only: these are cash figures.
     if (action === "list") {
