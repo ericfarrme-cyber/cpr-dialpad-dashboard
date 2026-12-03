@@ -167,6 +167,10 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
       // Cash close-outs, last 7 days. Admin/manager only (403 otherwise).
       // Appended at the END for the same reason as the two above.
       af("/api/dialpad/cash-closeout?action=list&from=" + (function () { var d = new Date(yKey + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 6); return d.toISOString().slice(0, 10); })() + "&to=" + yKey).then(function (r) { return r.json(); }),
+      // Late clock-ins yesterday + anyone not clocked in yet today, read live
+      // from WhenIWork. Admin/manager only. Appended at the END for the same
+      // reason as the three above.
+      af("/api/dialpad/attendance?from=" + yKey + "&to=" + ymd(indyNow())).then(function (r) { return r.json(); }),
     ]).then(function (res) {
       if (cancelled) return;
       var out = { loading: false, date: yKey, stores: {}, missing: [] };
@@ -257,6 +261,17 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
       // A 403 (not a manager) simply hides the card; any other failure is named.
       var co = res[11] && res[11].status === "fulfilled" ? res[11].value : null;
       out.closeouts = co && co.success && !co.not_configured ? co : null;
+      // Attendance: a failed WhenIWork read is named, never shown as "nobody late".
+      var at = res[12] && res[12].status === "fulfilled" ? res[12].value : null;
+      if (at && at.success) {
+        var todayKey = ymd(indyNow());
+        out.attendance = {
+          late: at.rows.filter(function (r) { return r.date === yKey && (r.status === "late" || r.status === "no_punch"); }),
+          changed: at.rows.filter(function (r) { return r.date === yKey && r.timesheet_changed_by; }).length,
+          now: at.rows.filter(function (r) { return r.date === todayKey && r.status === "not_clocked_in"; }),
+          judged: at.rows.filter(function (r) { return r.date === yKey && (r.status === "late" || r.status === "on_time" || r.status === "no_punch"); }).length,
+        };
+      } else out.missing.push("WhenIWork attendance");
       if (!out.waived) out.missing.push("waived");
 
       var bn = res[9].status === "fulfilled" ? res[9].value : null;
@@ -552,6 +567,32 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
                 </div>
               )}
               <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>Open the Cash &amp; Controls tab to see the screenshots and mark a night reviewed.</div>
+            </div>
+          )}
+
+          {/* late clock-ins — yesterday, plus anyone not clocked in yet today */}
+          {state.attendance && (state.attendance.late.length > 0 || state.attendance.now.length > 0) && (
+            <div style={{ background: RAISED, border: "1px solid " + LINE, borderLeft: "3px solid " + RED, borderRadius: 11, padding: "12px 14px", marginTop: 10 }}>
+              <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: ".11em", textTransform: "uppercase", color: MUTED, marginBottom: 8 }}>
+                Clock-ins · late = more than 5 min after the shift starts
+              </div>
+              {state.attendance.now.map(function (r) {
+                return (
+                  <div key={"n" + r.shift_id} style={{ fontSize: 13, color: INK, marginBottom: 4 }}>
+                    <b style={{ color: RED }}>Now: {r.employee}</b>{" — "}{r.store ? r.store.charAt(0).toUpperCase() + r.store.slice(1) : r.location} shift started {r.scheduled}, not clocked in ({r.minutes_late} min)
+                  </div>
+                );
+              })}
+              {state.attendance.late.map(function (r) {
+                return (
+                  <div key={"y" + r.shift_id} style={{ fontSize: 13, color: INK, marginBottom: 4 }}>
+                    <b>{dayName}: {r.employee}</b>{" — "}{r.store ? r.store.charAt(0).toUpperCase() + r.store.slice(1) : r.location}{", scheduled "}{r.scheduled}{r.status === "late" ? ", punched " + r.punched + " (" + r.minutes_late + " min late)" : ", no punch"}
+                    {r.timesheet_changed_by && <span style={{ color: MUTED }}>{" · timesheet changed to " + r.timesheet + " by " + r.timesheet_changed_by}</span>}
+                  </div>
+                );
+              })}
+              {state.attendance.late.length === 0 && <div style={{ fontSize: 12.5, color: GREEN }}>{dayName}: all {state.attendance.judged} clock-ins on time.</div>}
+              <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>The Attendance tab has the month by person.</div>
             </div>
           )}
 

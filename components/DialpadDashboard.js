@@ -30,6 +30,7 @@ import BonusesTab from "@/components/BonusesTab";
 import ReviewsTab from "@/components/ReviewsTab";
 import PromotionsTab from "@/components/PromotionsTab";
 import CashControlsTab from "@/components/CashControlsTab";
+import AttendanceTab from "@/components/AttendanceTab";
 import MorningBrief from "@/components/MorningBrief";
 import DailyProfitTab from "@/components/DailyProfitTab";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -1076,7 +1077,7 @@ export default function DialpadDashboard() {
     // "reviews" and "bonuses" are standalone buttons, not TABS entries, so they
     // are not in visibleTabIds — without the exemption the role effect would
     // bounce a manager straight back out of them.
-    var STANDALONE = ["profitability", "admin", "bonuses", "reviews", "promotions"];
+    var STANDALONE = ["profitability", "admin", "bonuses", "reviews", "promotions", "cash", "attendance"];
     if (activeTab === "coaching" || (visibleTabIds.indexOf(activeTab) < 0 && STANDALONE.indexOf(activeTab) < 0)) {
       if (visibleTabs.length > 0) setActiveTab(visibleTabs[0].id);
     }
@@ -1261,6 +1262,9 @@ export default function DialpadDashboard() {
           <button onClick={function(){setActiveTab("cash");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="cash"?"var(--green)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="cash"?"2px solid var(--green)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"🔒"}</span>Cash & Controls</button>
         )}
         {(isAdmin || (auth && auth.role === "manager")) && !isPreviewing && (
+          <button onClick={function(){setActiveTab("attendance");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="attendance"?"var(--cyan)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="attendance"?"2px solid var(--cyan)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"⏰"}</span>Attendance</button>
+        )}
+        {(isAdmin || (auth && auth.role === "manager")) && !isPreviewing && (
           <button onClick={function(){setActiveTab("bonuses");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="bonuses"?"var(--yellow)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="bonuses"?"2px solid var(--yellow)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"🏅"}</span>Bonus Ledger</button>
         )}
         {isAdmin && !isPreviewing && (<>
@@ -1295,6 +1299,7 @@ export default function DialpadDashboard() {
         {activeTab==="reviews" && <ReviewsTab />}
         {activeTab==="promotions" && <PromotionsTab />}
         {activeTab==="cash" && <CashControlsTab />}
+        {activeTab==="attendance" && <AttendanceTab />}
         {activeTab==="admin" && <AdminTab onPreview={function(role, name, store){
           setPreviewRole(role === "admin" ? null : role);
           setPreviewEmployee(role === "employee" ? name : "");
