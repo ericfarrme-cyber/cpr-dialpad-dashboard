@@ -1651,8 +1651,13 @@ night with screenshots. Morning Brief card for flagged/missing in the last 7 day
   • ⚠ **Indy's RepairQ rings Square card payments as "Other"** (12-02: Credit Card row $0, Other $1,356.04). The reader now
     uses Other when the Credit Card row is $0 and says so; the payment-type setup at Indy should be fixed in RepairQ.
   • **Each store now has its own Square login that only sees its location** (Matt, 12-03), so no Device-nickname filter is
-    needed; the reader warns only on a multi-location report or another store's terminal/name. The narrated videos (12-02)
-    still show the filter step and the old envelope wording — the docs carry a "changed since the video" note.
+    needed; the reader warns only on a multi-location report or another store's terminal/name. Both narrated videos were
+    **re-recorded 2026-12-03** (`432fc83`) to the current steps: four boxes in step 2, store Square login with no filter,
+    step 5 as the drop ($324 dropped, $226 left), and the new Cash & Controls tiles. Team 3:42 / 17 MB, manager 1:20 / 6 MB,
+    same `_guide/` paths. The Claude Docs guides for Matt and the team still carry the old note and the 12-02 videos.
+    Pipeline in the session scratchpad (`vid/render.py`, `scenes_*.json`); the demo row (Fishers 11-15) was deleted after
+    capture. ⚠ PrintWindow capture needs Chrome visible and the right tab in front: pin it topmost, and the "Claude is
+    debugging" infobar comes and goes, so detect it per frame (crop top 368 with it, 256 without).
   • **Matt's asks in his guide (suggestion + comment, 12-02):** a downloadable video (emailed 12-02 from Eric's personal
     Gmail) and a full procedure + video **staff can open without a Claude account** — **SHIPPED 2026-12-03 as
     `/closeout/guide`** (`96a9b7c`, `components/CloseOutGuide.js`): every signed-in role, linked from the close-out page,
