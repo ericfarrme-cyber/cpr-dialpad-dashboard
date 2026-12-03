@@ -30,6 +30,15 @@ function Row(props) {
   var cashBad = r.cash_variance !== null && Math.abs(r.cash_variance) > tol;
   var cardBad = r.card_variance !== null && Math.abs(r.card_variance) > tol;
   var s = STATUS[r.status] || STATUS.ok;
+  // Drawer figures: saved on the row since 2026-12-03; older nights fall back
+  // to what the reader took off the RepairQ screenshot.
+  var ex = r.extracted || {};
+  var form = ex.form || {};
+  var vct = ex.vct || {};
+  var drawer = form.drawer_counted != null ? form.drawer_counted : (vct.cash_counted_total != null ? vct.cash_counted_total : null);
+  var begin = form.beginning_balance != null ? form.beginning_balance : (vct.beginning_balance != null ? vct.beginning_balance : null);
+  var left = drawer != null && r.envelope_amount != null ? Math.round((drawer - r.envelope_amount) * 100) / 100 : null;
+  var carry = form.carry;
   return (
     <div style={card({ borderLeft: "4px solid " + s.color, display: "grid", gap: 8, padding: "11px 14px" })}>
       <div onClick={function() { setOpen(!open); }} style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", cursor: "pointer" }}>
@@ -38,13 +47,14 @@ function Row(props) {
         <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".04em", textTransform: "uppercase", color: s.color }}>{s.label}</span>
         <span style={{ fontSize: 12.5, color: cashBad ? "var(--red)" : "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>cash {signed(r.cash_variance)}</span>
         <span style={{ fontSize: 12.5, color: cardBad ? "var(--red)" : "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>card {signed(r.card_variance)}</span>
-        <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>envelope {money(r.envelope_amount)}</span>
+        <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>dropped {money(r.envelope_amount)}</span>
         <span style={{ fontSize: 12.5, color: "var(--text-muted)", marginLeft: "auto" }}>{r.closed_by}</span>
       </div>
       {open ? (
         <div style={{ display: "grid", gap: 10, paddingTop: 4 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, fontSize: 12.5 }}>
-            {[["RepairQ cash", r.repairq_cash], ["Cash counted", r.cash_counted], ["Envelope", r.envelope_amount],
+            {[["Drawer counted", drawer], ["Began with", begin], ["Cash taken in", r.cash_counted], ["RepairQ cash sales", r.repairq_cash],
+              ["Dropped (envelope)", r.envelope_amount], ["Left in drawer", left],
               ["RepairQ card", r.repairq_card], ["Square Items", r.square_items]].map(function(p) {
               return <div key={p[0]} style={{ background: "var(--bg-card-inner)", borderRadius: 8, padding: "7px 10px" }}>
                 <div style={{ fontSize: 10.5, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: ".05em" }}>{p[0]}</div>
@@ -53,8 +63,13 @@ function Row(props) {
             })}
           </div>
           {(r.flag_reasons || []).length ? <div style={{ fontSize: 13, color: "var(--red)" }}>{r.flag_reasons.join(" · ")}</div> : null}
+          {carry && carry.prev_left != null && begin != null ? (
+            <div style={{ fontSize: 12.5, color: Math.abs(begin - carry.prev_left) > tol ? "var(--red)" : "var(--text-secondary)" }}>
+              Overnight: {money(carry.prev_left)} was left in the drawer at the {dayLabel(carry.prev_date)} close; it started this day with {money(begin)}.
+            </div>
+          ) : null}
           <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-            {r.written_on_envelope ? "Written on the envelope." : "NOT confirmed as written on the envelope."}
+            {Number(r.envelope_amount) === 0 ? "Nothing dropped." : r.written_on_envelope ? "Written on the envelope." : "NOT confirmed as written on the envelope."}
             {" "}Square figure {r.square_source === "screenshot" ? "read from the screenshot" : r.square_source === "typed" ? "typed by hand" : "from Square"}.
             {" "}Submitted {new Date(r.updated_at || r.created_at).toLocaleString("en-US", { timeZone: "America/Indiana/Indianapolis" })}{r.submitted_by_email ? " from " + r.submitted_by_email : ""}.
           </div>

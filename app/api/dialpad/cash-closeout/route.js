@@ -4,11 +4,17 @@
 // The closer, on the store computer at close:
 //   1. counts the drawer into RepairQ's VCT (coins included),
 //   2. pastes the VCT Reconciliation Report screenshot,
-//   3. pastes Square's Sales Summary filtered to THIS store's reader (device
-//      nickname -- Square's location names are swapped; the device names are
-//      right), whose "Items" line should equal RepairQ's card total (the 2.8%
+//   3. pastes Square's Sales Summary for THIS store -- each store has its own
+//      Square login that only sees its own location (Matt, 2026-12-03); an
+//      owner login has to filter by Device nickname instead (Square's location
+//      names are swapped). "Items" should equal RepairQ's card total (the 2.8%
 //      card surcharge is a service charge, not an item),
-//   4. writes the cash on the envelope and ticks that they did,
+//   4. types the cash DROPPED into the envelope tonight and ticks that it is
+//      written on it. The drop is the closer's call -- enough to bring the
+//      drawer back toward the float (Indy 12-02: counted $240, dropped $100,
+//      left $140) -- so it is NOT compared with the day's cash sales. What is
+//      left in the drawer must be what the drawer starts with next morning;
+//      that carry-over is checked night to night.
 //   5. submits. Anything off by more than the tolerance is FLAGGED and Matt
 //      sees it on his next login; the closer is told on screen to message him.
 //
@@ -59,6 +65,7 @@ var VCT_PROMPT = 'This is a screenshot of a RepairQ cash drawer "Reconciliation 
   '  "cash_counted_total": number   // the CASH row, Counted Totals column (includes the beginning balance)\n' +
   '  "cash_over_short": number      // the CASH row, Over/Short; negative if in parentheses\n' +
   '  "card_net_collected": number   // the CREDIT CARD row, Net Collected column\n' +
+  '  "other_net_collected": number  // the OTHER row, Net Collected column (some card payments get rung as Other)\n' +
   '  "card_transactions": number or null,\n' +
   '  "notes": "anything unclear, cut off or unusual"\n' +
   '}\n' +
@@ -71,6 +78,8 @@ var SQUARE_PROMPT = 'This is a screenshot of Square\'s Sales Summary report. Rea
   '  "filters_shown": "every filter visible, especially a device / device nickname filter, as printed; empty string if none visible",\n' +
   '  "device_filter": "the device nickname the report is filtered to if its NAME is visible, else null",\n' +
   '  "device_filter_count": "if a device-nickname filter chip shows a count such as 1/3 device nicknames, that text exactly; else null",\n' +
+  '  "locations_chip": "the Locations filter chip exactly as printed, e.g. Locations 3/4 or Locations 1/1; null if there is none",\n' +
+  '  "location_names": "any store / location names printed on the report, comma separated; empty string if none",\n' +
   '  "gross_sales": number, "items": number, "service_charges": number,\n' +
   '  "returns": number, "discounts": number, "net_sales": number,\n' +
   '  "orders": number or null,\n' +
@@ -127,21 +136,23 @@ function vctWarnings(x, store) {
 }
 function squareWarnings(x, store) {
   var w = [];
+  // Each store's own Square login only sees its own location (Matt,
+  // 2026-12-03), so a report with no filter at all is normal. The real risks
+  // are a report covering several locations (an owner login with no device
+  // filter) and one filtered to another store's terminal.
   var dev = storeFromText(x.device_filter);
-  // Square's filter chip usually reads "1/3 device nicknames" and does not
-  // name the terminal, so a one-terminal filter is accepted with a reminder;
-  // only a report with no device filter at all is the real problem.
+  var loc = String(x.locations_chip || "");
+  var locM = loc.match(/(\d+)\s*\/\s*(\d+)/);
+  var many = locM ? Number(locM[1]) > 1 : /all locations/i.test(loc);
   var count = String(x.device_filter_count || "");
-  var oneOf = /^\s*1\s*\/\s*\d+/.test(count);
-  if (x.device_filter) {
-    if (dev && dev !== store) w.push("The Square report is filtered to " + x.device_filter + ", not " + SQUARE_DEVICE[store] + ".");
-  } else if (oneOf) {
-    w.push("Square is filtered to one terminal but the screenshot doesn't say which. Make sure it is " + SQUARE_DEVICE[store] + ".");
-  } else if (count) {
-    w.push("Square is filtered to " + count + " — it should be only " + SQUARE_DEVICE[store] + ".");
-  } else {
-    w.push("The Square report isn't filtered to a terminal. Filter by → Device nickname → " + SQUARE_DEVICE[store] + ", then screenshot again — otherwise it shows every store.");
+  var oneTerminal = !!x.device_filter || /^\s*1\s*\/\s*\d+/.test(count);
+  if (x.device_filter && dev && dev !== store) {
+    w.push("The Square report is filtered to " + x.device_filter + ", not " + SQUARE_DEVICE[store] + ".");
+  } else if (many && !oneTerminal) {
+    w.push("This Square report covers " + (locM ? locM[1] + " locations" : "all locations") + ". Sign in with the " + STORE_LABEL[store] + " store's Square login, or filter by Device nickname → " + SQUARE_DEVICE[store] + ", then screenshot again.");
   }
+  var named = storeFromText(x.location_names);
+  if (named && named !== store && !x.device_filter) w.push("The Square report looks like " + STORE_LABEL[named] + "'s, not " + STORE_LABEL[store] + "'s.");
   if (x.items === null || x.items === undefined) w.push("Couldn't read the Items line.");
   return w;
 }
@@ -150,14 +161,23 @@ function squareWarnings(x, store) {
 function judge(row) {
   var why = [];
   var tol = row.tolerance != null ? Number(row.tolerance) : TOLERANCE;
+  var form = (row.extracted && row.extracted.form) || {};
   if (row.repairq_cash == null || row.cash_counted == null) why.push("cash figures missing");
   else if (Math.abs(row.cash_counted - row.repairq_cash) > tol) why.push("cash off by $" + Math.abs(row.cash_counted - row.repairq_cash).toFixed(2));
   if (row.repairq_card == null || row.square_items == null) why.push("card figures missing");
   else if (Math.abs(row.square_items - row.repairq_card) > tol) why.push("card off by $" + Math.abs(row.square_items - row.repairq_card).toFixed(2));
-  if (row.envelope_amount != null && row.cash_counted != null && Math.abs(row.envelope_amount - row.cash_counted) > 0.005) {
-    why.push("envelope says $" + row.envelope_amount.toFixed(2) + " but $" + row.cash_counted.toFixed(2) + " was counted");
+  // The envelope is the closer's drop -- any amount up to what the drawer held.
+  if (row.envelope_amount == null) why.push("no envelope amount entered (type 0 if nothing was dropped)");
+  else if (row.envelope_amount < 0) why.push("the envelope amount is negative");
+  else if (form.drawer_counted != null && row.envelope_amount > form.drawer_counted + 0.005) {
+    why.push("envelope says $" + row.envelope_amount.toFixed(2) + " but the drawer only held $" + Number(form.drawer_counted).toFixed(2));
   }
-  if (!row.written_on_envelope) why.push("not confirmed as written on the envelope");
+  if (row.envelope_amount > 0 && !row.written_on_envelope) why.push("not confirmed as written on the envelope");
+  // Overnight: the drawer must start with what was left in it at the last close.
+  var c = form.carry;
+  if (c && c.prev_left != null && form.beginning_balance != null && Math.abs(form.beginning_balance - c.prev_left) > tol) {
+    why.push("drawer started at $" + Number(form.beginning_balance).toFixed(2) + " but $" + Number(c.prev_left).toFixed(2) + " was left in it at the " + c.prev_date + " close");
+  }
   return why;
 }
 
@@ -272,14 +292,26 @@ export async function POST(request) {
       var fields, warnings;
       if (kind === "vct") {
         var begin = num(x.beginning_balance), counted = num(x.cash_counted_total);
+        var cardNet = num(x.card_net_collected), otherNet = num(x.other_net_collected);
         fields = {
           repairq_cash: num(x.cash_net_collected),
-          // the envelope is what came IN today: counted drawer minus the float
-          cash_counted: counted !== null && begin !== null ? Math.round((counted - begin) * 100) / 100 : null,
-          repairq_card: num(x.card_net_collected),
+          drawer_counted: counted,
+          beginning_balance: begin,
+          repairq_card: cardNet,
         };
         warnings = vctWarnings(x, store);
-        if (counted !== null && begin === null) warnings.push("Couldn't read the beginning balance, so the counted cash for the envelope needs typing.");
+        if (counted === null) warnings.push("Couldn't read the drawer's Counted Totals for cash. Type it.");
+        if (begin === null) warnings.push("Couldn't read the beginning balance. Type it.");
+        // Indy 12-02: seven Square card payments were rung as "Other", so the
+        // Credit Card row read $0 against Square's $1,356.03.
+        if (otherNet && otherNet > 0) {
+          if (!cardNet) {
+            fields.repairq_card = otherNet;
+            warnings.push("RepairQ has the card payments under \"Other\", not \"Credit Card\" ($" + otherNet.toFixed(2) + "). Used that figure — tell Matt the payment type is set wrong.");
+          } else {
+            warnings.push("RepairQ also shows $" + otherNet.toFixed(2) + " under \"Other\" payments. If those were card payments, add them to the card figure.");
+          }
+        }
       } else {
         fields = { square_items: num(x.items) };
         warnings = squareWarnings(x, store);
@@ -303,16 +335,32 @@ export async function POST(request) {
       var closedBy = String(body.closed_by || "").trim();
       if (!closedBy) return json({ success: false, error: "Pick who closed." }, 400);
 
+      var drawer = num(body.drawer_counted), begin = num(body.beginning_balance);
+      var envelope = num(body.envelope_amount);
+      // What came in today = drawer counted minus what it started with. Typed
+      // directly only by an older page that did not send the drawer figures.
+      var takings = drawer !== null && begin !== null ? Math.round((drawer - begin) * 100) / 100 : num(body.cash_counted);
+      var form = { drawer_counted: drawer, beginning_balance: begin,
+        left_in_drawer: drawer !== null && envelope !== null ? Math.round((drawer - envelope) * 100) / 100 : null };
+      // The most recent earlier close for this store (a closed Sunday is skipped).
+      var { data: prev, error: pe } = await supabase.from("cash_closeouts")
+        .select("business_date,extracted,envelope_amount")
+        .eq("store", s).lt("business_date", date).gte("business_date", addDays(date, -4))
+        .order("business_date", { ascending: false }).limit(1).maybeSingle();
+      if (pe && !isMissingTable(pe)) throw new Error("Could not read the previous close: " + pe.message);
+      var pf = prev && prev.extracted && prev.extracted.form;
+      if (pf && pf.left_in_drawer != null) form.carry = { prev_date: prev.business_date, prev_left: pf.left_in_drawer };
+
       var row = {
         store: s, business_date: date, closed_by: closedBy,
         submitted_by_email: g2.result.email || null,
-        repairq_cash: num(body.repairq_cash), cash_counted: num(body.cash_counted),
+        repairq_cash: num(body.repairq_cash), cash_counted: takings,
         envelope_amount: num(body.envelope_amount),
         written_on_envelope: body.written_on_envelope === true,
         repairq_card: num(body.repairq_card), square_items: num(body.square_items),
         square_source: ["screenshot", "typed", "api"].indexOf(body.square_source) >= 0 ? body.square_source : "typed",
         tolerance: TOLERANCE,
-        extracted: body.extracted || null,
+        extracted: Object.assign({}, body.extracted || {}, { form: form }),
         note: body.note ? String(body.note).slice(0, 1000) : null,
         updated_at: new Date().toISOString(),
       };

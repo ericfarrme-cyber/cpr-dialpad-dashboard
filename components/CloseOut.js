@@ -1,7 +1,7 @@
 "use client";
 // Nightly close-out -- the closer's screen on the store computer (/closeout).
-// Paste two screenshots, check the figures, write the cash on the envelope,
-// submit. Off by more than $10 on cash or card flags Matt. See
+// Paste two screenshots, check the figures, type the cash dropped in the
+// envelope, submit. Off by more than $10 on cash or card flags Matt. See
 // app/api/dialpad/cash-closeout/route.js for the rules.
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/components/AuthProvider";
@@ -132,7 +132,7 @@ export default function CloseOut() {
   var [vctWarn, setVctWarn] = useState([]);
   var [sqWarn, setSqWarn] = useState([]);
   var [extracted, setExtracted] = useState({});
-  var [f, setF] = useState({ repairq_cash: "", cash_counted: "", repairq_card: "", square_items: "", envelope_amount: "", written: false, note: "" });
+  var [f, setF] = useState({ repairq_cash: "", drawer_counted: "", beginning_balance: "", repairq_card: "", square_items: "", envelope_amount: "", written: false, note: "" });
   var [sqSource, setSqSource] = useState("typed");
   var [busy, setBusy] = useState(false);
   var [err, setErr] = useState(null);
@@ -175,7 +175,8 @@ export default function CloseOut() {
         setF(function(p) {
           var n = Object.assign({}, p);
           if (j.fields.repairq_cash !== null) n.repairq_cash = String(j.fields.repairq_cash);
-          if (j.fields.cash_counted !== null) { n.cash_counted = String(j.fields.cash_counted); if (!p.envelope_amount) n.envelope_amount = String(j.fields.cash_counted); }
+          if (j.fields.drawer_counted !== null) n.drawer_counted = String(j.fields.drawer_counted);
+          if (j.fields.beginning_balance !== null) n.beginning_balance = String(j.fields.beginning_balance);
           if (j.fields.repairq_card !== null) n.repairq_card = String(j.fields.repairq_card);
           return n;
         });
@@ -194,13 +195,16 @@ export default function CloseOut() {
     setErr(null);
     if (!store) { setErr("Pick the store."); return; }
     if (!closedBy) { setErr("Pick who is closing."); return; }
-    if (!f.written) { setErr("Write the cash on the envelope, then tick the box."); return; }
+    var drop = numOrNull(f.envelope_amount);
+    if (drop === null) { setErr("Type how much cash went in the envelope (0 if none)."); return; }
+    if (drop > 0 && !f.written) { setErr("Write the amount on the envelope, then tick the box."); return; }
     setBusy(true);
     try {
       var r = await af("/api/dialpad/cash-closeout", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "submit", store: store, business_date: date, closed_by: closedBy,
-          repairq_cash: f.repairq_cash, cash_counted: f.cash_counted, envelope_amount: f.envelope_amount,
+          repairq_cash: f.repairq_cash, drawer_counted: f.drawer_counted, beginning_balance: f.beginning_balance,
+          cash_counted: takings, envelope_amount: f.envelope_amount,
           written_on_envelope: f.written, repairq_card: f.repairq_card, square_items: f.square_items,
           square_source: sqSource, note: f.note, extracted: extracted,
           vct_image: vctImg ? { data: vctImg.data, media_type: vctImg.media_type } : null,
@@ -242,6 +246,10 @@ export default function CloseOut() {
   }
 
   var sqDevice = status && status.square_device;
+  // What came in today, and what stays in the drawer for tomorrow.
+  var drawerN = numOrNull(f.drawer_counted), beginN = numOrNull(f.beginning_balance), dropN = numOrNull(f.envelope_amount);
+  var takings = drawerN !== null && beginN !== null ? Math.round((drawerN - beginN) * 100) / 100 : null;
+  var leftN = drawerN !== null && dropN !== null ? Math.round((drawerN - dropN) * 100) / 100 : null;
   return (
     <div style={{ maxWidth: 760, margin: "0 auto", padding: "20px 16px 60px", display: "grid", gap: 14 }}>
       <div>
@@ -285,19 +293,24 @@ export default function CloseOut() {
 
       <Step n={2} title="Close the drawer in RepairQ and screenshot the Reconciliation Report"
         sub="Count the cash (bills and coins) into the VCT and close it. On the Reconciliation Report screen, take a screenshot and paste it here."
-        done={!!(f.repairq_cash !== "" && f.cash_counted !== "" && f.repairq_card !== "")}>
+        done={!!(f.repairq_cash !== "" && f.drawer_counted !== "" && f.beginning_balance !== "" && f.repairq_card !== "")}>
         <Drop title="RepairQ reconciliation" image={vctImg} onImage={function(file) { readShot("vct", file); }} />
         {reading === "vct" ? <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Reading the screenshot…</div> : null}
         <Warnings list={vctWarn} />
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
-          <div><span style={label}>RepairQ cash collected</span><input value={f.repairq_cash} inputMode="decimal" onChange={function(e) { set("repairq_cash", e.target.value); }} style={input} placeholder="0.00" /></div>
-          <div><span style={label}>Cash you counted (not the float)</span><input value={f.cash_counted} inputMode="decimal" onChange={function(e) { set("cash_counted", e.target.value); }} style={input} placeholder="0.00" /></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+          <div><span style={label}>Drawer counted</span><input value={f.drawer_counted} inputMode="decimal" onChange={function(e) { set("drawer_counted", e.target.value); }} style={input} placeholder="0.00" /></div>
+          <div><span style={label}>Beginning balance</span><input value={f.beginning_balance} inputMode="decimal" onChange={function(e) { set("beginning_balance", e.target.value); }} style={input} placeholder="0.00" /></div>
+          <div><span style={label}>RepairQ cash sales</span><input value={f.repairq_cash} inputMode="decimal" onChange={function(e) { set("repairq_cash", e.target.value); }} style={input} placeholder="0.00" /></div>
           <div><span style={label}>RepairQ credit card</span><input value={f.repairq_card} inputMode="decimal" onChange={function(e) { set("repairq_card", e.target.value); }} style={input} placeholder="0.00" /></div>
+        </div>
+        <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.5 }}>
+          From the bottom table's Cash row: Counted Totals, Begin Balance and Net Collected. Credit card is the Credit Card row's Net Collected.
+          {takings !== null ? <span style={{ color: "var(--text-secondary)" }}>{" "}Cash taken in today: {money(drawerN)} − {money(beginN)} = <b>{money(takings)}</b>.</span> : null}
         </div>
       </Step>
 
       <Step n={3} title="Screenshot Square's Sales Summary for your card reader"
-        sub={"Square → Reports → Sales Summary for today. Filter by → Device nickname → tick only " + (sqDevice || "your store's terminal") + " (not the location filter — Square's location names are mixed up). Screenshot the summary and paste it here."}
+        sub={"Sign in to Square with your store's own login (it only shows your store). Reports → Sales Summary for today, then screenshot the summary and paste it here. On the owner login instead? Filter by → Device nickname → " + (sqDevice || "your store's terminal") + " — not the Locations filter, its names are mixed up."}
         done={f.square_items !== ""}>
         <Drop title="Square sales summary" image={sqImg} onImage={function(file) { readShot("square", file); }} />
         {reading === "square" ? <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Reading the screenshot…</div> : null}
@@ -310,14 +323,24 @@ export default function CloseOut() {
       </Step>
 
       <Step n={4} title="Check it" done={false}>
-        <Check label="Cash" a={f.repairq_cash} b={f.cash_counted} aLabel="RepairQ" bLabel="counted" tolerance={tolerance} />
+        <Check label="Cash" a={f.repairq_cash} b={takings} aLabel="RepairQ cash sales" bLabel="drawer minus beginning balance" tolerance={tolerance} />
         <Check label="Card" a={f.repairq_card} b={f.square_items} aLabel="RepairQ" bLabel="Square" tolerance={tolerance} />
         <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>If one is off, recount and check for a payment rung under the wrong type before you submit. If it's still off, submit anyway and write what you found below.</div>
       </Step>
 
-      <Step n={5} title="Write it on the envelope" done={f.written}>
+      <Step n={5} title="Drop the cash in the envelope"
+        sub="Drop what brings the drawer back to the float, and write that amount on the envelope. Whatever is left is what the drawer starts with tomorrow — that gets checked against tomorrow's beginning balance."
+        done={dropN !== null && (dropN === 0 || f.written)}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, alignItems: "end" }}>
-          <div><span style={label}>Cash in the envelope</span><input value={f.envelope_amount} inputMode="decimal" onChange={function(e) { set("envelope_amount", e.target.value); }} style={input} placeholder="0.00" /></div>
+          <div>
+            <span style={label}>Cash dropped in the envelope</span>
+            <input value={f.envelope_amount} inputMode="decimal" onChange={function(e) { set("envelope_amount", e.target.value); }} style={input} placeholder="0.00" />
+            {leftN !== null ? (
+              <div style={{ fontSize: 12.5, marginTop: 5, color: leftN < 0 ? "var(--red)" : "var(--text-secondary)" }}>
+                {leftN < 0 ? "That's more than the drawer holds (" + money(drawerN) + ")." : <span>Left in the drawer for tomorrow: <b>{money(leftN)}</b></span>}
+              </div>
+            ) : null}
+          </div>
           <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, color: "var(--text-primary)", cursor: "pointer", padding: "10px 0" }}>
             <input type="checkbox" checked={f.written} onChange={function(e) { set("written", e.target.checked); }} style={{ width: 20, height: 20 }} />
             I wrote this amount on the envelope
