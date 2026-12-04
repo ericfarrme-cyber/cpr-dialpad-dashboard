@@ -90,6 +90,15 @@ function Step(props) {
 
 function Warnings(props) {
   if (!props.list || !props.list.length) return null;
+  // `stop`: the screenshot itself is wrong, not one figure on it.
+  if (props.stop) {
+    return (
+      <div role="alert" style={{ border: "1px solid var(--red)", borderLeft: "4px solid var(--red)", background: "var(--bg-card-inner)", borderRadius: 6, padding: "10px 12px", fontSize: 14, fontWeight: 600, color: "var(--text-primary)", lineHeight: 1.5 }}>
+        <div style={{ color: "var(--red)", fontWeight: 800, marginBottom: 4 }}>Wrong screenshot</div>
+        {props.list.map(function(w, i) { return <div key={i}>{w}</div>; })}
+      </div>
+    );
+  }
   return (
     <div style={{ borderLeft: "3px solid var(--orange)", background: "var(--bg-card-inner)", borderRadius: 6, padding: "8px 11px", fontSize: 12.5, color: "var(--text-secondary)", display: "grid", gap: 3 }}>
       {props.list.map(function(w, i) { return <div key={i}>⚠ {w}</div>; })}
@@ -130,6 +139,7 @@ export default function CloseOut() {
   var [sqImg, setSqImg] = useState(null);
   var [reading, setReading] = useState(null);
   var [vctWarn, setVctWarn] = useState([]);
+  var [vctNotReport, setVctNotReport] = useState(false);
   var [sqWarn, setSqWarn] = useState([]);
   var [extracted, setExtracted] = useState({});
   var [f, setF] = useState({ repairq_cash: "", drawer_counted: "", beginning_balance: "", repairq_card: "", square_items: "", envelope_amount: "", written: false, note: "" });
@@ -172,6 +182,7 @@ export default function CloseOut() {
       setExtracted(function(p) { var n = Object.assign({}, p); n[kind] = j.raw; return n; });
       if (kind === "vct") {
         setVctWarn(j.warnings || []);
+        setVctNotReport(!!j.not_report);
         setF(function(p) {
           var n = Object.assign({}, p);
           if (j.fields.repairq_cash !== null) n.repairq_cash = String(j.fields.repairq_cash);
@@ -185,6 +196,7 @@ export default function CloseOut() {
         if (j.fields.square_items !== null) { set("square_items", String(j.fields.square_items)); setSqSource("screenshot"); }
       }
     } catch (e) {
+      if (kind === "vct") setVctNotReport(false);
       if (kind === "vct") setVctWarn(["Couldn't read the screenshot (" + e.message + "). Type the figures below."]);
       else setSqWarn(["Couldn't read the screenshot (" + e.message + "). Type the Items figure below."]);
     }
@@ -296,7 +308,7 @@ export default function CloseOut() {
         done={!!(f.repairq_cash !== "" && f.drawer_counted !== "" && f.beginning_balance !== "" && f.repairq_card !== "")}>
         <Drop title="RepairQ reconciliation" image={vctImg} onImage={function(file) { readShot("vct", file); }} />
         {reading === "vct" ? <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Reading the screenshot…</div> : null}
-        <Warnings list={vctWarn} />
+        <Warnings list={vctWarn} stop={vctNotReport} />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
           <div><span style={label}>Drawer counted</span><input value={f.drawer_counted} inputMode="decimal" onChange={function(e) { set("drawer_counted", e.target.value); }} style={input} placeholder="0.00" /></div>
           <div><span style={label}>Beginning balance</span><input value={f.beginning_balance} inputMode="decimal" onChange={function(e) { set("beginning_balance", e.target.value); }} style={input} placeholder="0.00" /></div>

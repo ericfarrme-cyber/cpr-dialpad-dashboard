@@ -59,6 +59,7 @@ function addDays(ymd, n) {
 var VCT_PROMPT = 'This is a screenshot of a RepairQ cash drawer "Reconciliation Report" (a VCT close). ' +
   'Read it exactly; do not guess. Reply with ONLY a JSON object, no prose:\n' +
   '{\n' +
+  '  "is_reconciliation_report": true or false  // false for the VCT COUNTING screen ("Daily Cash Register Reconciliation", with boxes for each bill and coin) or anything else that is not the finished report\n' +
   '  "location": "the store name printed top-left, e.g. CPR Bloomington",\n' +
   '  "opened_at": "as printed", "closed_at": "as printed", "closed_by": "as printed",\n' +
   '  "beginning_balance": number,\n' +
@@ -125,8 +126,21 @@ function storeFromText(s) {
   return null;
 }
 
+// Fishers 12-03: the VCT counting screen was pasted instead of the report. It
+// has no store name and no Cash / Credit Card rows, so the RepairQ figures had
+// to be typed and the screenshot could not confirm any of them.
+var NOT_REPORT_WARNING = "This is the VCT counting screen, not the Reconciliation Report. Finish closing the drawer in RepairQ, open the Reconciliation Report, and paste that instead. If you save with this one, the night is flagged for Matt because the RepairQ figures can't be checked.";
+function isNotReport(x) {
+  if (!x) return false;
+  if (x.is_reconciliation_report === false) return true;
+  return /not a repairq reconciliation report/i.test(String(x.notes || ""));
+}
+
 // What the closer should be told about a screenshot BEFORE they submit.
 function vctWarnings(x, store) {
+  // One clear instruction instead of four "couldn't read" lines that all
+  // follow from it -- on 12-03 those four were read past.
+  if (isNotReport(x)) return [NOT_REPORT_WARNING];
   var w = [];
   var at = storeFromText(x.location);
   if (!x.location) w.push("Couldn't see the store name on the report.");
@@ -174,6 +188,9 @@ function judge(row) {
     why.push("envelope says $" + row.envelope_amount.toFixed(2) + " but the drawer only held $" + Number(form.drawer_counted).toFixed(2));
   }
   if (row.envelope_amount > 0 && !row.written_on_envelope) why.push("not confirmed as written on the envelope");
+  if (isNotReport(row.extracted && row.extracted.vct)) {
+    why.push("the RepairQ screenshot is the counting screen, not the Reconciliation Report — the RepairQ figures were typed and can't be checked against it");
+  }
   // Overnight: the drawer must start with what was left in it at the last close.
   var c = form.carry;
   if (c && c.prev_left != null && form.beginning_balance != null && Math.abs(form.beginning_balance - c.prev_left) > tol) {
@@ -322,6 +339,7 @@ export async function POST(request) {
           repairq_card: cardNet,
         };
         warnings = vctWarnings(x, store);
+        if (isNotReport(x)) return json({ success: true, kind: kind, fields: fields, warnings: warnings, not_report: true, raw: x });
         if (counted === null) warnings.push("Couldn't read the drawer's Counted Totals for cash. Type it.");
         if (begin === null) warnings.push("Couldn't read the beginning balance. Type it.");
         // Indy 12-02: seven Square card payments were rung as "Other", so the

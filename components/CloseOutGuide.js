@@ -134,7 +134,7 @@ export default function CloseOutGuide() {
         <Step n={2} title="Close the drawer in RepairQ and paste the report" where="RepairQ → close the VCT → Reconciliation Report"
           items={[
             "Count the drawer, bills and coins, into the VCT and close it.",
-            <span key="b">On the <B>Reconciliation Report</B> screen press <B>Windows + Shift + S</B>. The screen dims; drag a box around the whole report, from the store name at the top down past the Totals row, and let go.</span>,
+            <span key="b">On the <B>Reconciliation Report</B> screen press <B>Windows + Shift + S</B>. The screen dims; drag a box around the whole report, from the store name at the top down past the Totals row, and let go. Not the counting screen with a box for each bill and coin — if you paste that, the page says <B>Wrong screenshot</B> and the night is flagged.</span>,
             <span key="c">Back on the close-out page, click once inside the <B>RepairQ box</B> and press <B>Ctrl + V</B>. Wait a few seconds.</span>,
             <span key="d">Four boxes fill in: <B>Drawer counted</B>, <B>Beginning balance</B>, <B>RepairQ cash sales</B>, <B>RepairQ credit card</B>. Check each one against the report (table below) and fix any that were read wrong.</span>,
           ]}
