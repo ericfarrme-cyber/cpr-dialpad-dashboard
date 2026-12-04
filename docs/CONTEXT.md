@@ -1675,7 +1675,12 @@ night with screenshots. Morning Brief card for flagged/missing in the last 7 day
     no Square (could not sign in; ⚠ the note contains a Square password in plain text). Indianapolis (Duncan) flagged:
     card −$20 (note: a Mon 11/30 Square charge Luke never put on a ticket, entered in RepairQ today) and **began at
     $160.03 vs $140 left at Matt's 12-02 close**; cash matched to the cent; Indy still rings Square as "Other".
-    Nothing reviewed yet. Idea not built: warn when the VCT reader says the screenshot is not the report.
+    Nothing reviewed yet. Summary emailed to Matt 12-04 from Eric's Gmail (password left out).
+  • **Wrong-screenshot warning SHIPPED 2026-12-04** (`b46bc4e`, Eric: "yes add the wrong-screenshot warning"). The
+    reader now returns `is_reconciliation_report`; when false (or its notes say so) the page shows one red
+    "Wrong screenshot" instruction instead of four "couldn't read" lines, and saving with it **flags the night**
+    ("the RepairQ screenshot is the counting screen…"). Verified live with the real 12-03 screenshots: Alyssa's
+    counting screen → red warning; Alec's report → no warning, four figures filled. No console errors.
   • Both Claude Docs guides updated 12-03 with the re-recorded videos, the overnight flag, the per-store Square
     login, the Indy "Other" note and a /closeout/guide pointer. The manager guide keeps the 12-02 walkthrough too,
     because Matt's comment is anchored to it; his pending suggestion (download, Indy "Other", staff page) is now done.
