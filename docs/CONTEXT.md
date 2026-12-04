@@ -1667,6 +1667,18 @@ night with screenshots. Morning Brief card for flagged/missing in the last 7 day
     never `public/`. Verified in Eric's Chrome: both videos load (231 s / 79 s, 1080p), download links carry
     `download=`, no console errors. **Keep the page in step with CloseOut.js** — it describes the rules in words.
   • 12-02: only Indy closed out; **Fishers and Bloomington are missing**.
+  • **12-03, the first night all three stores closed out.** Fishers (Alyssa) ok: cash 285 − 210 = 75 = RepairQ, card
+    $272.09 = Square, dropped $165, left $120 — but she pasted the **VCT counting screen** ("Daily cash Register
+    Reconciliation"), not the report, so the RepairQ cash/card figures were typed and the screenshot cannot confirm them
+    (it shows Net Collected $242.09, which does not equal 75 + 272.09). Bloomington (Alec) flagged: **cash $160.24 over**
+    (began 231.22, drawer 456.46, RepairQ cash $65 — RepairQ's own report says over 160.24; Matt opened that morning),
+    no Square (could not sign in; ⚠ the note contains a Square password in plain text). Indianapolis (Duncan) flagged:
+    card −$20 (note: a Mon 11/30 Square charge Luke never put on a ticket, entered in RepairQ today) and **began at
+    $160.03 vs $140 left at Matt's 12-02 close**; cash matched to the cent; Indy still rings Square as "Other".
+    Nothing reviewed yet. Idea not built: warn when the VCT reader says the screenshot is not the report.
+  • Both Claude Docs guides updated 12-03 with the re-recorded videos, the overnight flag, the per-store Square
+    login, the Indy "Other" note and a /closeout/guide pointer. The manager guide keeps the 12-02 walkthrough too,
+    because Matt's comment is anchored to it; his pending suggestion (download, Indy "Other", staff page) is now done.
 
 10bo. **Late clock-ins — SHIPPED 2026-12-03** (`f238b87`, `302c901`). Matt asked whether WhenIWork could
 tell him about late clock-ins; Eric set the grace at **5 minutes** (late = more than 5:00 after the scheduled
