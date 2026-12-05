@@ -95,6 +95,9 @@ export function compute(r) {
 
 // ═══ MAIN COMPONENT ═══
 export default function ProfitabilityTab() {
+  // The payroll import is admin-only and needs the session.
+  var auth = useAuth();
+  var authFetch = auth && auth.authFetch ? auth.authFetch : fetch;
   var [period, setPeriod] = useState(function() {
     var now = new Date(); return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
   });
@@ -197,7 +200,7 @@ export default function ProfitabilityTab() {
     setPayrollImporting(true); setPayrollResult(null);
     try {
       var fd = new FormData(); fd.append("file", file);
-      var res = await fetch("/api/dialpad/extract-payroll", { method: "POST", body: fd });
+      var res = await authFetch("/api/dialpad/extract-payroll", { method: "POST", body: fd });
       var json = await res.json();
       if (json.success) {
         setPayrollResult(json);
@@ -228,7 +231,21 @@ export default function ProfitabilityTab() {
         body: JSON.stringify(payload),
       });
     }
-    setMsg({ type: "success", text: "Payroll applied — Fishers: $" + (d.fishers || 0).toLocaleString() + " | Bloomington: $" + (d.bloomington || 0).toLocaleString() + " | Indianapolis: $" + (d.indianapolis || 0).toLocaleString() + (d.corporate > 0 ? " | Corporate OH: $" + d.corporate.toLocaleString() + " ($" + corporatePerStore.toLocaleString() + "/store)" : "") });
+    var appliedText = "Payroll applied — Fishers: $" + (d.fishers || 0).toLocaleString() + " | Bloomington: $" + (d.bloomington || 0).toLocaleString() + " | Indianapolis: $" + (d.indianapolis || 0).toLocaleString() + (d.corporate > 0 ? " | Corporate OH: $" + d.corporate.toLocaleString() + " ($" + corporatePerStore.toLocaleString() + "/store)" : "");
+    // Keep each person's line for the Labor tab (cost per store per day). The
+    // P&L above is already saved; a failure here is named, not swallowed.
+    var linesNote = "";
+    if (payrollResult.pay_period_iso && payrollResult.employees && payrollResult.employees.length) {
+      try {
+        var lr = await authFetch("/api/dialpad/extract-payroll", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "save_lines", pnl_period: period, pay_period: payrollResult.pay_period_iso, lines: payrollResult.employees }),
+        });
+        var lj = await lr.json();
+        linesNote = lr.ok && lj.success ? " · " + lj.saved + " per-person lines kept for the Labor tab" : " · ⚠ per-person lines NOT kept: " + (lj.error || "HTTP " + lr.status);
+      } catch (le) { linesNote = " · ⚠ per-person lines NOT kept: " + le.message; }
+    } else linesNote = " · ⚠ per-person lines NOT kept: the PDF had no readable pay period";
+    setMsg({ type: linesNote.indexOf("⚠") >= 0 ? "error" : "success", text: appliedText + linesNote });
     setPayrollResult(null);
     loadData();
     setSaving(false);
@@ -481,7 +498,7 @@ export default function ProfitabilityTab() {
           </div>
 
           {payrollResult.pay_period && (
-            <div style={{ color: "var(--text-muted)", fontSize: 10, marginBottom: 12 }}>Pay Period: {payrollResult.pay_period.start} to {payrollResult.pay_period.end} | {payrollResult.shifts_found} schedule shifts matched</div>
+            <div style={{ color: "var(--text-muted)", fontSize: 10, marginBottom: 12 }}>Pay Period: {payrollResult.pay_period.start} to {payrollResult.pay_period.end} | {payrollResult.shifts_found} schedule shifts matched{payrollResult.period_source === "check_dates" ? " | ⚠ no pay period printed on the PDF — used the 30 days before the last check date" : ""} | Applies to the {period} P&amp;L</div>
           )}
 
           {/* Store distribution summary */}
