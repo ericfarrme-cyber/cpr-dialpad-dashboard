@@ -1,6 +1,6 @@
 # CPR Dashboard — Business Context & Current State
 
-**Last updated:** 2026-12-03 (Attendance tab — late clock-ins from WhenIWork, judged on the raw punch because six November timesheets had been moved earlier after the punch § 10bo) — was 2026-11-05 (October's tier snapshot was never run, so the Bonus Ledger dropped the month entirely — now run, Aerick owed $100, monthly cron added, review bonus starts November § 10bg; the review sync is probably one API-key checkbox away, not weeks, and the Google Cloud free trial ends 25 Nov § 10bf) — was 2026-11-05 (we hold 1.95% of our own reviews — named credits are near-blind on the three main pages, and the fix is the Business Profile API, built but not yet runnable § 10bd; review bonus now on the Paycheck § 10be) — was 2026-11-05 (a 1:52 AM call was counted against Fishers — `date_started` holds TWO clocks and a blank `availability` was being read as "open" § 10bc) — was 2026-11-03 (promotions migration run — flash sales and the messages board are live; TV review target settled at 10, one number, the one that pays § 10bb) — was 2026-11-03 (NEW RULE 7 — open the dashboard and look at it, every time; the first audit found two screens reporting the wrong month and two TV screens sized by their content § 10bb) — was 2026-11-03 (Eric settled the two named-credit rules and the floor gate took the whole queue to zero § 10ay; flash sales + store messages + a fourth TV screen, and a missing table must never take a working screen down § 10az; Matt's instruction doc § 10ba) — was 2026-11-03 (counter sales were the only thing scoring zero, and excluding them moves no tier — Eric asked, and that was the right question § 10av; My Reviews was quoting a DEAD RULE, $5/photo, not just missing data § 10aw; Indy already rings the most HDMI at the lowest price § 10ax) — was 2026-11-02 (the review board AND the payable credits queue were all-time tallies for a monthly bonus — both scoped § 10au) — was 2026-10-27 (we do NOT text customers — the app had been telling staff to § 10at; TV board was clipping its own cards at 1080p § 10as; TV dash link on every page § 10aq; "Where to ask for a review" per tech — and two corrections to my own first cut, one of which would have had two screens disagree about pay § 10ar) — was 2026-10-27 (Matt's 10-23 call built out § 10am — TV reviews screen + the duplicate-listings corruption, the agent's own discount record, two reasons the register message stays quiet, damaged & defective parts, charges waived; GP now credited to the repairer, $20,291.80 recovered § 10an; by-month bars overflow fixed) — **2026-10-30: review bonus simplified to every-review-counts, which made the tier exact and deleted the five-star blocker § 10ao; then the 1★ became a DEDUCTION — halve, then zero, on evidence only § 10ap** — 2026-10-29: franchisor owns the nine department listings, which costs the review bonus almost nothing § 10ao — was 2026-10-08 (Matt's Amex filed § 10ak, non-phone bonus settled at $50 § 10aj; September tier snapshot, Bonus Ledger § 10ag–10ai; Indy opening dead zone § 10ae, Google tracking § 10af; the free closers § 10ad; 09-28 meeting Tier 1+2 § 10ac; Matt's 09-23 email § 10ab; shrinkage import, sheet-health + P&L nudges on the Morning Brief; booking engine — one way in, shorthand search, discount evidence, part + deposit, follow-up expiry — § 10x)
+**Last updated:** 2026-12-05 (Matt's "Dashboard Changes": Attendance admin-only with any-day navigation, a person picker and a review queue; payroll import locked down and now keeps per-person lines; new Labor tab — labor cost per store per day from the uploaded payroll, against revenue and GP § 10bp. Two migrations waiting on Eric) — was 2026-12-03 (Attendance tab — late clock-ins from WhenIWork, judged on the raw punch because six November timesheets had been moved earlier after the punch § 10bo) — was 2026-11-05 (October's tier snapshot was never run, so the Bonus Ledger dropped the month entirely — now run, Aerick owed $100, monthly cron added, review bonus starts November § 10bg; the review sync is probably one API-key checkbox away, not weeks, and the Google Cloud free trial ends 25 Nov § 10bf) — was 2026-11-05 (we hold 1.95% of our own reviews — named credits are near-blind on the three main pages, and the fix is the Business Profile API, built but not yet runnable § 10bd; review bonus now on the Paycheck § 10be) — was 2026-11-05 (a 1:52 AM call was counted against Fishers — `date_started` holds TWO clocks and a blank `availability` was being read as "open" § 10bc) — was 2026-11-03 (promotions migration run — flash sales and the messages board are live; TV review target settled at 10, one number, the one that pays § 10bb) — was 2026-11-03 (NEW RULE 7 — open the dashboard and look at it, every time; the first audit found two screens reporting the wrong month and two TV screens sized by their content § 10bb) — was 2026-11-03 (Eric settled the two named-credit rules and the floor gate took the whole queue to zero § 10ay; flash sales + store messages + a fourth TV screen, and a missing table must never take a working screen down § 10az; Matt's instruction doc § 10ba) — was 2026-11-03 (counter sales were the only thing scoring zero, and excluding them moves no tier — Eric asked, and that was the right question § 10av; My Reviews was quoting a DEAD RULE, $5/photo, not just missing data § 10aw; Indy already rings the most HDMI at the lowest price § 10ax) — was 2026-11-02 (the review board AND the payable credits queue were all-time tallies for a monthly bonus — both scoped § 10au) — was 2026-10-27 (we do NOT text customers — the app had been telling staff to § 10at; TV board was clipping its own cards at 1080p § 10as; TV dash link on every page § 10aq; "Where to ask for a review" per tech — and two corrections to my own first cut, one of which would have had two screens disagree about pay § 10ar) — was 2026-10-27 (Matt's 10-23 call built out § 10am — TV reviews screen + the duplicate-listings corruption, the agent's own discount record, two reasons the register message stays quiet, damaged & defective parts, charges waived; GP now credited to the repairer, $20,291.80 recovered § 10an; by-month bars overflow fixed) — **2026-10-30: review bonus simplified to every-review-counts, which made the tier exact and deleted the five-star blocker § 10ao; then the 1★ became a DEDUCTION — halve, then zero, on evidence only § 10ap** — 2026-10-29: franchisor owns the nine department listings, which costs the review bonus almost nothing § 10ao — was 2026-10-08 (Matt's Amex filed § 10ak, non-phone bonus settled at $50 § 10aj; September tier snapshot, Bonus Ledger § 10ag–10ai; Indy opening dead zone § 10ae, Google tracking § 10af; the free closers § 10ad; 09-28 meeting Tier 1+2 § 10ac; Matt's 09-23 email § 10ab; shrinkage import, sheet-health + P&L nudges on the Morning Brief; booking engine — one way in, shorthand search, discount evidence, part + deposit, follow-up expiry — § 10x)
 **Maintainer:** update Open items + Recent changes at the end of every session.
 
 ---
@@ -1716,6 +1716,51 @@ nothing stored, no migration.** Not on the TV: a list of who was late is a perso
     (138 judged / 23 late / 6 changed / 8 entered), Morning Brief card renders, no console errors, both
     themes. 14 unit cases in the session scratchpad (`attendance-test.mjs`).
 
+10bp. **Matt's "Dashboard Changes" email (2026-12-05) — SHIPPED** (`2ebb83a`, `6ce860d` payroll, `6a4e796`,
+`666e354`). Eric: *"I'll take your recommendations, let's build"* — which included sign-off on the payroll-import
+edit and on making Attendance admin-only.
+  • **Attendance is ADMIN ONLY now (Eric + Matt).** It was admin + manager, so Duncan, Alyssa, Luke and the stale
+    Alex Ferguson login could read every colleague's punctuality. Route, tab button and Morning Brief card all gated;
+    a manager's brief simply skips the card instead of reporting "WhenIWork attendance" as missing.
+  • **Any day**: ◀ ▶ step the range by its own length (a month steps a month), Today / Yesterday / presets, custom
+    from–to. **Employee picker** with Matt's sentence: *"Luke Stirling was late 7 times in 16 clock-ins (44%) · Nov 1 –
+    Nov 30. 3h 27m late in total, worst 1h 9m. 3 timesheets typed in by a manager."* — verified live against the 12-03
+    figures. The tiles follow the picker (first cut showed company totals beside one person's sentence — caught on the
+    live screen).
+  • **Review queue**: every `late`, `no_punch` and `entered` shift from **2026-12-01** (`REVIEW_FROM` in
+    `lib/attendance.js`, so November's 23 do not land as a backlog) gets *Excused* / *Counts* + a required note, like a
+    flagged close-out. The server **re-reads the shift from WhenIWork** before saving and snapshots what it said, so the
+    record is not the browser's copy. Excused does not remove a shift from the late count; it is shown beside it.
+    ⚠ **Needs `sql/migration_attendance_reviews.sql`** — until then the tab says so and the Review buttons stay off.
+    Morning Brief adds "N waiting for review" (last 14 days, not before 12-01).
+  • **Payroll import** (`extract-payroll`, payroll-sensitive, own commit): **admin only** (was open to anyone with the
+    URL and spent on the Anthropic key), real HTTP errors instead of 200 + `success:false`, a failed `employee_shifts`
+    read **stops** the import (it used to quietly put everyone on their roster store and that went to the P&L as the
+    schedule split), `AI_MODEL` constant. The store split is byte-for-byte the same logic. **Applying** a payroll now
+    also keeps each person's line (hours, Total Expense, how it was placed, the `employee_shifts` name it matched) in
+    `payroll_lines`, replacing that P&L month's lines. ⚠ **Needs `sql/migration_payroll_lines.sql`**; until then the
+    P&L still saves and the message says the lines were not kept.
+  • **Labor tab** (💵, admin only; `lib/labor.js`, `app/api/dialpad/labor`). **The source is the payroll, not a wage**
+    — Matt's "wage + ~$1/hr burden" is replaced by Total Expense, which already includes employer liability. Each
+    person's period cost is spread over **their scheduled shifts in that pay period by hours — the same rule the import
+    splits stores by**, so each pay period's store totals equal the P&L payroll line, and a "Pay periods against the
+    P&L" table checks it on screen. Area manager ⅕ per store + ⅖ corporate, evenly per day; corporate is in no store.
+    **After the last uploaded period** the cost is **estimated** from that period's cost per scheduled hour and
+    labelled; a scheduled person who was not on that payroll (new hire) is **listed, not priced at $0**; days before
+    any uploaded payroll show "—", never $0. Daily / weekly / monthly, per store, sort by date / labor / GP per labor $,
+    with labor % of revenue, GP per $1 of labor, GP per hour, labor cost per hour, and a per-person cost-per-hour table.
+    Revenue/GP = graded tickets by `date_closed`, deduped — **verified identical to Daily Profit to the cent for all
+    three stores for November** (Fishers $21,491.14 / 239). ⚠ `ticket_grades.date_closed` is a **timestamp**; the read
+    uses `< to+1`, because `<= to` drops the whole last day. 17 unit cases in the scratchpad (`labor-test.mjs`).
+    November scheduled-hours GP per hour: **Fishers $55.39, Bloomington $51.04, Indianapolis $44.40** (hours include
+    Matt's scheduled store hours).
+  • ⚠ **Labor $ is empty until Eric (1) pastes `migration_payroll_lines.sql` and (2) applies a payroll.** Past
+    applies kept only store totals, so March–October labor needs those PDFs **re-applied** to their P&L months (same
+    figures, now with the per-person lines). November's payroll has not been uploaded at all (the P&L shows Nov 2026
+    missing).
+  • Calendar-month labor will **not** equal the P&L month: a pay period (~23rd–22nd) straddles two months. The pay
+    period table is where the two reconcile; the screen says so.
+
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
 12. **Console demand analytics.** Keyword/device extraction from call transcripts ("how many PS5 opportunity calls in Indy this month?") surfaced on the Advanced Repair tab → answers whether the constraint is call volume (marketing) vs conversion (pricing/turnaround/phone skills).
@@ -1769,6 +1814,12 @@ nothing stored, no migration.** Not on the TV: a list of who was late is a perso
 ---
 
 ## 8. Recent changes log
+- **2026-12-05** — **Matt's "Dashboard Changes" built** (§ 10bp): Attendance went admin-only with any-day navigation,
+  a person picker with a "late x times in y" sentence, and a review on every late / missed / typed-in clock-in. The
+  payroll import was locked down (it had been open to anyone, answered failures with 200, and silently fell back to
+  roster stores when the schedule read failed) and now keeps each person's line, which is what the new **Labor** tab
+  is built from — real payroll cost per store per day against revenue and gross profit, reconciled to the P&L by pay
+  period. Two migrations for Eric to paste; Labor $ fills in once a payroll is applied after that.
 - **2026-12-03** — **Attendance tab** (§ 10bo): late clock-ins from WhenIWork, 5-minute grace, judged on the
   raw punch rather than the timesheet. The distinction mattered on day one — six November timesheets had been
   moved earlier after the employee punched, so a timesheet-only read called 15–39-minute-late arrivals on time.
