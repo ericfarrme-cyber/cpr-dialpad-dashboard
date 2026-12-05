@@ -170,7 +170,13 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
       // Late clock-ins yesterday + anyone not clocked in yet today, read live
       // from WhenIWork. Admin/manager only. Appended at the END for the same
       // reason as the three above.
-      af("/api/dialpad/attendance?from=" + yKey + "&to=" + ymd(indyNow())).then(function (r) { return r.json(); }),
+      // ADMIN ONLY since 2026-12-05 -- a manager is not asked (the route would
+      // 403, which must not read as "WhenIWork is down"). The window reaches
+      // back 14 days (not before the review queue starts) so the card can say
+      // how many late / missed shifts are still waiting for a review.
+      auth && auth.role === "admin"
+        ? af("/api/dialpad/attendance?from=" + (function () { var d = new Date(yKey + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 13); var f = d.toISOString().slice(0, 10); return f < "2026-12-01" ? "2026-12-01" : f; })() + "&to=" + ymd(indyNow())).then(function (r) { return r.json(); })
+        : Promise.resolve({ skipped: true }),
     ]).then(function (res) {
       if (cancelled) return;
       var out = { loading: false, date: yKey, stores: {}, missing: [] };
@@ -263,13 +269,17 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
       out.closeouts = co && co.success && !co.not_configured ? co : null;
       // Attendance: a failed WhenIWork read is named, never shown as "nobody late".
       var at = res[12] && res[12].status === "fulfilled" ? res[12].value : null;
-      if (at && at.success) {
+      if (at && at.skipped) {
+        // not an admin: no attendance card, and nothing "missing"
+      } else if (at && at.success) {
         var todayKey = ymd(indyNow());
         out.attendance = {
           late: at.rows.filter(function (r) { return r.date === yKey && (r.status === "late" || r.status === "no_punch"); }),
           changed: at.rows.filter(function (r) { return r.date === yKey && r.timesheet_changed_by; }).length,
           now: at.rows.filter(function (r) { return r.date === todayKey && r.status === "not_clocked_in"; }),
           judged: at.rows.filter(function (r) { return r.date === yKey && (r.status === "late" || r.status === "on_time" || r.status === "no_punch"); }).length,
+          waiting: at.reviews_unavailable ? null : at.rows.filter(function (r) { return r.needs_review; }).length,
+          since: at.from,
         };
       } else out.missing.push("WhenIWork attendance");
       if (!out.waived) out.missing.push("waived");
@@ -571,7 +581,7 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
           )}
 
           {/* late clock-ins — yesterday, plus anyone not clocked in yet today */}
-          {state.attendance && (state.attendance.late.length > 0 || state.attendance.now.length > 0) && (
+          {state.attendance && (state.attendance.late.length > 0 || state.attendance.now.length > 0 || state.attendance.waiting > 0) && (
             <div style={{ background: RAISED, border: "1px solid " + LINE, borderLeft: "3px solid " + RED, borderRadius: 11, padding: "12px 14px", marginTop: 10 }}>
               <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: ".11em", textTransform: "uppercase", color: MUTED, marginBottom: 8 }}>
                 Clock-ins · late = more than 5 min after the shift starts
@@ -592,7 +602,12 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
                 );
               })}
               {state.attendance.late.length === 0 && <div style={{ fontSize: 12.5, color: GREEN }}>{dayName}: all {state.attendance.judged} clock-ins on time.</div>}
-              <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>The Attendance tab has the month by person.</div>
+              {state.attendance.waiting > 0 && (
+                <div style={{ fontSize: 13, color: INK, marginTop: 4 }}>
+                  <b style={{ color: GOLD }}>{state.attendance.waiting} waiting for review</b> since {state.attendance.since.slice(5)} — late, missed or typed-in clock-ins with no manager note yet.
+                </div>
+              )}
+              <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>The Attendance tab has any day, by person, and the review queue.</div>
             </div>
           )}
 
