@@ -104,7 +104,12 @@ export default function LaborTab() {
   }
   function groupLabel(g) {
     if (group === "day") return dayLabel(g.key);
-    if (group === "week") { var last = g.days[g.days.length - 1].date; return "Week of " + shortDay(g.key) + (g.days.length < 7 ? " (" + shortDay(g.days[0].date) + "–" + shortDay(last) + ")" : ""); }
+    if (group === "week") {
+      // A week cut by the range is labelled by the days actually in it.
+      var first = g.days[0].date, last = g.days[g.days.length - 1].date;
+      if (g.days.length === 7) return "Week of " + shortDay(g.key);
+      return shortDay(first) + (first !== last ? " – " + shortDay(last) : "") + " · part week";
+    }
     return monthLabel(g.key) + (g.days.length < new Date(Date.UTC(+g.key.slice(0, 4), +g.key.slice(5, 7), 0)).getUTCDate() ? " (" + g.days.length + " days)" : "");
   }
 

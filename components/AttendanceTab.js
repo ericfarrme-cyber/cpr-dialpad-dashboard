@@ -193,8 +193,11 @@ export default function AttendanceTab() {
   if (sortBy === "employee") shown = shown.slice().sort(function (a, b) { return a.employee.localeCompare(b.employee) || (a.scheduled_at < b.scheduled_at ? 1 : -1); });
   var today = data ? data.today : todayKey;
   var rightNow = rows.filter(function (r) { return r.date === today && (r.status === "not_clocked_in" || r.status === "grace"); });
-  var t = data ? data.totals : null;
-  var rc = data ? data.review_counts : null;
+  // The tiles follow the person picker: Luke's sentence above Luke's shifts
+  // must not sit beside the whole company's counts.
+  var pRow = data && person ? data.people.find(function (x) { return x.employee === person; }) : null;
+  var t = !data ? null : person ? (pRow || { shifts: 0, punched: 0, late: 0, no_punch: 0, entered: 0, timesheet_changed: 0 }) : data.totals;
+  var rc = !data ? null : person ? { waiting: pRow ? pRow.needs_review : 0 } : data.review_counts;
   var everyone = data ? data.people.map(function (p) { return p.employee; }).concat(data.not_tracked.map(function (n) { return n.employee; })).sort() : [];
   var activePreset = PRESETS.find(function (p) { return p.from === from && p.to === to; });
 
