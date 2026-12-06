@@ -1758,6 +1758,13 @@ edit and on making Attendance admin-only.
     applies kept only store totals, so March–October labor needs those PDFs **re-applied** to their P&L months (same
     figures, now with the per-person lines). November's payroll has not been uploaded at all (the P&L shows Nov 2026
     missing).
+  • **2026-12-06: both migrations run, November payroll applied** (pay period Oct 26 – Nov 22, 8 people, $29,113.46;
+    store totals Fishers $9,149.42 / Bloomington $8,169.15 / Indianapolis $9,559.09 + corporate $2,235.80 — the Labor tab's
+    pay-period check reads "Matches P&L: Yes"). Pay period Oct 26 – Nov 22: GP per $1 of labor Fishers $1.97 · Bloomington
+    $2.47 · Indianapolis $1.95; labor cost per scheduled hour $25.14 / $21.64 / $22.84. ⚠ The first attempt was **"Copy Last
+    Month's Expenses"**, which carries payroll forward — November had briefly held October's payroll to the cent. **August's
+    P&L payroll equals July's to the cent at all three stores**, the same artifact; re-apply August's PDF. Estimate banner now
+    names the last payroll's end date and today's row reads "still open" (`38a65eb`).
   • Calendar-month labor will **not** equal the P&L month: a pay period (~23rd–22nd) straddles two months. The pay
     period table is where the two reconcile; the screen says so.
 
