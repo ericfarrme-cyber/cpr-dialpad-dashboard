@@ -155,7 +155,7 @@ export default function LaborTab() {
               {" "}Hours, revenue and gross profit below are already live.
             </div>
           )}
-          {cov.estimated_from && <div><b>From {dayLabel(cov.estimated_from)} the cost is estimated</b> from the {monthLabel(cov.estimated_basis)} payroll's rates (each person's cost per scheduled hour). It becomes exact when that pay period's payroll is applied.</div>}
+          {cov.estimated_from && <div><b>The last payroll applied ends {dayLabel(cov.last_payroll_day)}, so labor {cov.estimated_from > from ? "from " + dayLabel(cov.estimated_from) : "for every day shown"} is estimated</b> from the {monthLabel(cov.estimated_basis)} payroll's rates (each person's cost per scheduled hour). It becomes exact when the next payroll is applied.</div>}
           {cov.unpriced.length > 0 && <div>Scheduled but not on the last payroll, so <b>not costed</b>: {cov.unpriced.map(function (u) { return u.employee + " (" + u.hours + "h)"; }).join(", ")}.</div>}
           {cov.unallocated > 0 && <div>{money(cov.unallocated, true)} on the payroll could not be matched to any store and is in no store's labor.</div>}
           {cov.first_payroll_day && from < cov.first_payroll_day && <div>Days before {dayLabel(cov.first_payroll_day)} have no payroll uploaded and show "—" for labor.</div>}
@@ -167,7 +167,7 @@ export default function LaborTab() {
           {STORES.map(function (st) {
             var s = summarize(data.days, [st.key]);
             var rows = [
-              ["Labor", s.hasLabor ? money(s.labor) + (s.coveredDays < s.days ? " · " + s.coveredDays + " of " + s.days + " days" : "") + (s.est ? " · " + s.est + " est." : "") : "—"],
+              ["Labor", s.hasLabor ? money(s.labor) + (s.coveredDays < s.days ? " · " + s.coveredDays + " of " + s.days + " days" : "") + (s.est ? " · " + (s.est === s.days ? "est." : s.est + " of " + s.days + " days est.") : "") : "—"],
               ["Scheduled hours", Math.round(s.hours).toLocaleString()],
               ["Revenue · gross profit", money(s.revenue) + " · " + money(s.gp)],
               ["Labor as % of revenue", pct(s.laborPctRev)],
@@ -218,7 +218,11 @@ export default function LaborTab() {
                 var s = g.s;
                 return (
                   <tr key={g.key}>
-                    <td style={Object.assign({}, td, { textAlign: "left", fontWeight: 700 })}>{groupLabel(g)}</td>
+                    <td style={Object.assign({}, td, { textAlign: "left", fontWeight: 700 })}>
+                      {groupLabel(g)}
+                      {/* Today carries the whole day's scheduled cost against the sales so far. */}
+                      {group === "day" && g.key === todayKey && <span style={{ color: "var(--text-muted)", fontSize: 11, fontWeight: 500, marginLeft: 6 }}>today · still open</span>}
+                    </td>
                     <td style={td}>
                       {s.hasLabor ? money(s.labor) : "—"}
                       {s.est > 0 && <span style={{ color: "var(--yellow)", fontSize: 11, marginLeft: 4 }}>est.</span>}
