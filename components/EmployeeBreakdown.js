@@ -1,0 +1,997 @@
+'use client';
+// Full employee breakdown (Matt, 2026-12-07). ADMIN ONLY -- the route refuses
+// everyone else; the tab hides it too, but the route is the gate.
+//
+// Two ways in, one model:
+//   <EmployeeBreakdown period scorecard storeFilter />              the team board
+//   <EmployeeBreakdown period scorecard openName onClose drawerOnly /> one person
+//
+// ACCURACY RULES this file keeps:
+//   * Scores and ranks come from /api/dialpad/scorecard -- the scorecard itself,
+//     for the month on screen and the two before it. Nothing is re-scored here.
+//   * Everything else comes from /api/dialpad/employee-breakdown, which reads each
+//     source with the rule the screen that owns it uses (see that route).
+//   * A figure that could not be read says so; it is never shown as 0.
+//   * Ranks: 1 = best; ties share a rank; "of" counts only people with data in
+//     that category that month, so a person with no audits is not "last at phones".
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useAuth } from "@/components/AuthProvider";
+import { STORES } from "@/lib/constants";
+
+// ─── helpers ──────────────────────────────────────────────────────────────────
+var CATS = [
+  { key: "sales", label: "Sales", icon: "🛍️", hint: "Accessory profit" },
+  { key: "repairs", label: "Repairs", icon: "🔧", hint: "Repairs score" },
+  { key: "tickets", label: "Tickets", icon: "📋", hint: "Ticket compliance" },
+  { key: "phone", label: "Phone", icon: "📞", hint: "Call audit score" },
+];
+function prevPeriod(p, n) {
+  var y = +p.slice(0, 4), m = +p.slice(5, 7) - n;
+  while (m < 1) { m += 12; y--; }
+  return y + "-" + String(m).padStart(2, "0");
+}
+function monthName(p, short) {
+  var d = new Date(+p.slice(0, 4), +p.slice(5, 7) - 1, 1);
+  return d.toLocaleDateString(undefined, short ? { month: "short" } : { month: "long", year: "numeric" });
+}
+function dayLabel(ymd) {
+  var d = new Date(ymd + "T12:00:00");
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+function money(n, dp) {
+  if (n == null || !isFinite(n)) return "—";
+  return (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: dp || 0, maximumFractionDigits: dp || 0 });
+}
+function initials(name) { return String(name || "?").split(/\s+/).map(function (w) { return w[0]; }).slice(0, 2).join("").toUpperCase(); }
+function storeOf(k) { return STORES[k] || { name: k || "—", color: "var(--text-muted)" }; }
+function storeShort(k) { return storeOf(k).name.replace("CPR ", ""); }
+function tenure(start, today) {
+  if (!start) return null;
+  var a = new Date(start + "T12:00:00"), b = new Date(today + "T12:00:00");
+  var months = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0);
+  if (months < 1) { var w = Math.max(0, Math.floor((b - a) / (7 * 86400000))); return w <= 1 ? "New this week" : w + " weeks"; }
+  var y = Math.floor(months / 12), m = months % 12;
+  return (y ? y + " yr" + (y > 1 ? "s" : "") : "") + (y && m ? " " : "") + (m ? m + " mo" : "");
+}
+function scoreColor(s) { return s == null ? "var(--text-muted)" : s >= 80 ? "var(--green)" : s >= 60 ? "var(--yellow)" : s >= 40 ? "var(--orange)" : "var(--red)"; }
+function tierOf(rank, of) {
+  if (!rank || !of || of < 3) return null;
+  var third = Math.ceil(of / 3);
+  return rank <= third ? "top" : rank > of - third ? "bottom" : "middle";
+}
+var TIER = {
+  top: { label: "Top third", color: "var(--green)", word: "best" },
+  middle: { label: "Middle", color: "var(--cyan)", word: "middle-tier" },
+  bottom: { label: "Bottom third", color: "var(--red)", word: "worst" },
+};
+function tint(c, pct) { return "color-mix(in srgb, " + c + " " + (pct || 14) + "%, transparent)"; }
+function prefersReduced() {
+  try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; }
+}
+
+// Category value from a scorecard employee row, or null when they have no data in it.
+function catValue(emp, key) {
+  if (!emp) return null;
+  if (key === "sales") return (emp.repairs && (emp.repairs.accy_count > 0 || emp.repairs.accy_gp !== 0)) ? emp.repairs.accy_gp : null;
+  if (key === "repairs") return emp.repairs ? emp.repairs.score : null;
+  if (key === "tickets") return emp.compliance && emp.compliance.tickets_graded > 0 ? emp.compliance.score : null;
+  if (key === "phone") return emp.audit && emp.audit.total_audits > 0 ? emp.audit.score : null;
+  return null;
+}
+// rank of `name` in category `key` among `names` in scorecard `sc`.
+function rankIn(sc, names, name, key) {
+  if (!sc) return null;
+  var byName = {}; (sc.employeeScores || []).forEach(function (e) { byName[e.name] = e; });
+  var vals = names.map(function (n) { return { n: n, v: catValue(byName[n], key) }; }).filter(function (x) { return x.v != null; });
+  var me = vals.find(function (x) { return x.n === name; });
+  if (!me) return null;
+  var rank = 1 + vals.filter(function (x) { return x.v > me.v; }).length;
+  return { rank: rank, of: vals.length, value: me.v, tier: tierOf(rank, vals.length), others: vals.map(function (x) { return x.v; }) };
+}
+function median(a) {
+  var v = a.filter(function (x) { return x != null && isFinite(x); }).sort(function (x, y) { return x - y; });
+  if (!v.length) return null;
+  var m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+// ─── the model ────────────────────────────────────────────────────────────────
+function buildModel(bd, scs, periods) {
+  var cur = scs[0];
+  var names = bd.people.map(function (p) { return p.name; });
+  var byName = {}; ((cur && cur.employeeScores) || []).forEach(function (e) { byName[e.name] = e; });
+  var rates = bd.people.map(function (p) { return p.gp.per_hour; });
+  var teamGpHour = median(rates);
+  var rules = bd.rules;
+
+  var people = bd.people.map(function (p) {
+    var emp = byName[p.name] || null;
+    var ratings = {};
+    CATS.forEach(function (c) {
+      var r = rankIn(cur, names, p.name, c.key);
+      var history = periods.map(function (per, i) { var h = rankIn(scs[i], names, p.name, c.key); return { period: per, rank: h ? h.rank : null, of: h ? h.of : null, tier: h ? h.tier : null }; });
+      var full = history.filter(function (h) { return h.tier; });
+      var pattern = null;
+      if (full.length === 3 && full.every(function (h) { return h.tier === full[0].tier; })) {
+        pattern = { tier: full[0].tier, text: "Consistently graded " + TIER[full[0].tier].word + " in " + c.label + " across the company (3 of 3 months)" };
+      }
+      ratings[c.key] = Object.assign({ rank: null, of: null, tier: null, value: null, others: [] }, r || {}, { history: history, pattern: pattern });
+    });
+
+    var warnings = [], positives = [];
+    // 1. Ticket notes
+    var n = p.notes;
+    if (n.below > 0) {
+      var share = n.graded ? n.below / n.graded : 0;
+      var sev = n.below >= 10 && share >= 0.3 ? "critical" : (n.below >= 3 || share >= 0.15) ? "warn" : "info";
+      warnings.push({ key: "notes", sev: sev, icon: "📝", title: "Tickets with no post-test notes",
+        stat: n.below, unit: n.below === 1 ? "ticket" : "tickets",
+        detail: n.below + " of " + n.graded + " repair tickets in the last " + rules.notes_window_days + " days scored under " + rules.notes_below + " on notes (" + Math.round(share * 100) + "%)." });
+    }
+    // 2. Attendance
+    var a = p.attendance;
+    if (a && a.tracked) {
+      var w30 = a.windows[30], w60 = a.windows[60], w90 = a.windows[90];
+      var bad30 = w30.late + w30.no_punch;
+      if (w90.late + w90.no_punch > 0) {
+        var lateShare30 = w30.judged ? bad30 / w30.judged : 0;
+        var sevA = (w30.late >= 4 || lateShare30 >= 0.25 || w30.no_punch >= 2) ? "critical" : bad30 > 0 ? "warn" : "info";
+        warnings.push({ key: "late", sev: sevA, icon: "⏰", title: "Late clock-ins (more than " + rules.late_after_min + " min)",
+          stat: w30.late, unit: "in 30 days",
+          detail: w30.late + " late in the last 30 days · " + w60.late + " in 60 · " + w90.late + " in 90" +
+            (w90.no_punch ? " · " + w90.no_punch + " shift" + (w90.no_punch > 1 ? "s" : "") + " with no clock-in at all (90 days)" : "") + "." });
+      } else if (w90.judged > 0) {
+        positives.push({ key: "spotless", icon: "✨", text: "No late or missed shifts in 90 days (" + w90.judged + " shifts)" });
+      }
+    }
+    // 3. Solo close, no cash close-out
+    if (p.closes.missed.length) {
+      warnings.push({ key: "closeout", sev: p.closes.missed.length >= 2 ? "critical" : "warn", icon: "💵", title: "Missed cash close-out on a solo close",
+        stat: p.closes.missed.length, unit: p.closes.missed.length === 1 ? "night" : "nights",
+        detail: "Closed alone and no close-out was filed: " + p.closes.missed.map(function (m) { return dayLabel(m.date) + " (" + storeShort(m.store) + ")"; }).join(", ") + "." });
+    } else if (p.closes.solo > 0) {
+      positives.push({ key: "closes", icon: "🔒", text: "Filed the close-out on all " + p.closes.solo + " solo close" + (p.closes.solo > 1 ? "s" : "") });
+    }
+    CATS.forEach(function (c) { var r = ratings[c.key]; if (r.rank === 1 && r.of >= 3) positives.push({ key: "best-" + c.key, icon: "🏆", text: "#1 in the company at " + c.label + " this month" }); });
+    if (p.reviews.d90 > 0) positives.push({ key: "reviews", icon: "⭐", text: "Named in " + p.reviews.d90 + " Google review" + (p.reviews.d90 > 1 ? "s" : "") + " (90 days)" });
+
+    var SEVW = { critical: 3, warn: 1, info: 0 };
+    warnings.sort(function (x, y) { return SEVW[y.sev] - SEVW[x.sev]; });
+    var weight = warnings.reduce(function (s, w) { return s + SEVW[w.sev]; }, 0);
+    var level = warnings.some(function (w) { return w.sev === "critical"; }) ? "critical" : warnings.some(function (w) { return w.sev === "warn"; }) ? "warn" : "clear";
+
+    return {
+      raw: p, emp: emp, name: p.name, store: p.store, role: p.role,
+      overall: emp ? emp.overall : null,
+      ratings: ratings, warnings: warnings, positives: positives, weight: weight, level: level,
+      patterns: CATS.map(function (c) { return ratings[c.key].pattern; }).filter(Boolean),
+    };
+  });
+  people.sort(function (x, y) { return y.weight - x.weight || (x.overall == null ? 1 : 0) - (y.overall == null ? 1 : 0) || (x.overall || 0) - (y.overall || 0) || x.name.localeCompare(y.name); });
+  return { people: people, teamGpHour: teamGpHour, bd: bd, periods: periods, scs: scs };
+}
+
+function useBreakdown(period, scorecard) {
+  var auth = useAuth();
+  var [state, setState] = useState({ loading: true, error: null, model: null });
+  var [nonce, setNonce] = useState(0);
+  useEffect(function () {
+    var alive = true;
+    setState(function (s) { return { loading: true, error: null, model: s.model }; });
+    var periods = [period, prevPeriod(period, 1), prevPeriod(period, 2)];
+    function sc(p, i) {
+      if (i === 0 && scorecard && scorecard.period === p) return Promise.resolve(scorecard);
+      return fetch("/api/dialpad/scorecard?period=" + p).then(function (r) { return r.json(); }).then(function (j) { return j && j.success ? j : null; }).catch(function () { return null; });
+    }
+    Promise.all([
+      auth.authFetch("/api/dialpad/employee-breakdown?period=" + period).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok || !j.success) throw new Error(j.error || ("HTTP " + r.status)); return j; });
+      }),
+      Promise.all(periods.map(sc)),
+    ]).then(function (res) {
+      if (!alive) return;
+      if (!res[1][0]) throw new Error("The scorecard for " + monthName(period) + " could not be read.");
+      setState({ loading: false, error: null, model: buildModel(res[0], res[1], periods) });
+    }).catch(function (e) { if (alive) setState({ loading: false, error: e.message, model: null }); });
+    return function () { alive = false; };
+  }, [period, scorecard && scorecard.period, nonce]);
+  return Object.assign({}, state, { reload: function () { setNonce(nonce + 1); } });
+}
+
+// ─── motion primitives ────────────────────────────────────────────────────────
+function useCountUp(target, dur) {
+  var [v, setV] = useState(target == null ? null : 0);
+  useEffect(function () {
+    if (target == null || !isFinite(target)) { setV(target); return; }
+    if (prefersReduced()) { setV(target); return; }
+    var raf, t0 = null, d = dur || 900;
+    function step(t) {
+      if (t0 == null) t0 = t;
+      var k = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - k, 3);
+      setV(target * e);
+      if (k < 1) raf = requestAnimationFrame(step);
+    }
+    raf = requestAnimationFrame(step);
+    return function () { cancelAnimationFrame(raf); };
+  }, [target]);
+  return v;
+}
+function Num({ value, fmt, dur }) {
+  var v = useCountUp(value, dur);
+  if (value == null) return <span>—</span>;
+  return <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmt ? fmt(v) : Math.round(v)}</span>;
+}
+function useMounted(delay) {
+  var [m, setM] = useState(false);
+  useEffect(function () { var t = setTimeout(function () { setM(true); }, delay || 30); return function () { clearTimeout(t); }; }, []);
+  return m;
+}
+
+function Ring({ score, size, stroke, label }) {
+  var mounted = useMounted(60);
+  var r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  var pct = score == null ? 0 : Math.max(0, Math.min(100, score));
+  var col = scoreColor(score);
+  return (
+    <div style={{ position: "relative", width: size, height: size, flex: "none" }} aria-label={label ? label + " " + (score == null ? "no score" : score) : undefined}>
+      <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border)" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={col} strokeWidth={stroke} strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={mounted ? c - (pct / 100) * c : c}
+          style={{ transition: "stroke-dashoffset 1.1s cubic-bezier(.2,.8,.2,1)" }} />
+      </svg>
+      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column" }}>
+        <div style={{ color: col, fontWeight: 800, fontSize: size > 70 ? 26 : 15, lineHeight: 1 }}><Num value={score} /></div>
+        {size > 70 && label && <div style={{ color: "var(--text-secondary)", fontSize: 9, letterSpacing: ".08em", textTransform: "uppercase", marginTop: 3 }}>{label}</div>}
+      </div>
+    </div>
+  );
+}
+
+// Everyone with data as a dot on a line, best on the right; this person lit.
+function RankStrip({ rating, compact }) {
+  var mounted = useMounted(120);
+  if (!rating || !rating.rank) return <div style={{ height: compact ? 10 : 18, color: "var(--text-muted)", fontSize: 10 }}>{compact ? "" : "no data this month"}</div>;
+  var of = rating.of, pos = of <= 1 ? 1 : (of - rating.rank) / (of - 1);
+  var col = rating.tier ? TIER[rating.tier].color : "var(--cyan)";
+  var h = compact ? 10 : 18;
+  return (
+    <div style={{ position: "relative", height: h, margin: compact ? "6px 4px 0" : "10px 6px 2px" }} aria-label={"rank " + rating.rank + " of " + of}>
+      <div style={{ position: "absolute", left: 0, right: 0, top: h / 2 - 1, height: 2, borderRadius: 2, background: "linear-gradient(90deg, " + tint("var(--red)", 40) + ", " + tint("var(--text-muted)", 25) + ", " + tint("var(--green)", 40) + ")" }} />
+      {Array.from({ length: of }).map(function (_, i) {
+        var x = of <= 1 ? 100 : (i / (of - 1)) * 100;
+        return <div key={i} style={{ position: "absolute", left: x + "%", top: h / 2 - 3, width: 6, height: 6, marginLeft: -3, borderRadius: 6, background: "var(--border-heavy)" }} />;
+      })}
+      <div className="eb-rankdot" style={{ position: "absolute", left: (mounted ? pos * 100 : 0) + "%", top: h / 2 - (compact ? 5 : 7), width: compact ? 10 : 14, height: compact ? 10 : 14, marginLeft: compact ? -5 : -7, borderRadius: 14, background: col, boxShadow: "0 0 0 3px " + tint(col, 25) + ", 0 0 14px " + tint(col, 55), transition: "left 1s cubic-bezier(.2,.9,.25,1.15)" }} />
+    </div>
+  );
+}
+
+function Avatar({ name, store, size }) {
+  var col = storeOf(store).color;
+  return (
+    <div style={{ width: size, height: size, borderRadius: size, flex: "none", padding: 2, background: "conic-gradient(from 210deg, " + col + ", var(--purple), " + col + ")" }}>
+      <div style={{ width: "100%", height: "100%", borderRadius: size, background: "var(--bg-card)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-primary)", fontWeight: 800, fontSize: size * 0.36, letterSpacing: ".02em" }}>{initials(name)}</div>
+    </div>
+  );
+}
+
+var SEV = {
+  critical: { color: "var(--red)", label: "Needs attention" },
+  warn: { color: "var(--orange)", label: "Watch" },
+  info: { color: "var(--text-muted)", label: "Note" },
+  clear: { color: "var(--green)", label: "All clear" },
+};
+
+var CSS = "\n" +
+  "@keyframes eb-rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }\n" +
+  "@keyframes eb-fade { from { opacity: 0; } to { opacity: 1; } }\n" +
+  "@keyframes eb-slide { from { transform: translateX(48px); opacity: 0; } to { transform: none; opacity: 1; } }\n" +
+  "@keyframes eb-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }\n" +
+  "@keyframes eb-stripe { from { transform: scaleY(0); } to { transform: scaleY(1); } }\n" +
+  "@keyframes eb-shimmer { from { background-position: -320px 0; } to { background-position: 320px 0; } }\n" +
+  "@keyframes eb-pulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--red) 45%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }\n" +
+  ".eb-card { animation: eb-rise .55s cubic-bezier(.2,.8,.2,1) both; transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s, border-color .25s; }\n" +
+  ".eb-card:hover { transform: translateY(-3px); box-shadow: 0 14px 34px -16px rgba(0,0,0,.55); border-color: var(--border-heavy) !important; }\n" +
+  ".eb-card:focus-visible, .eb-btn:focus-visible, .eb-chip:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }\n" +
+  ".eb-stripe { transform-origin: top; animation: eb-stripe .7s .15s cubic-bezier(.2,.8,.2,1) both; }\n" +
+  ".eb-btn { transition: background .2s, color .2s, transform .15s, border-color .2s; }\n" +
+  ".eb-btn:hover { transform: translateY(-1px); }\n" +
+  ".eb-btn:active { transform: translateY(0) scale(.98); }\n" +
+  ".eb-section { animation: eb-rise .5s cubic-bezier(.2,.8,.2,1) both; }\n" +
+  ".eb-shimmer { background: linear-gradient(90deg, var(--bg-card-inner) 0, var(--bg-hover) 160px, var(--bg-card-inner) 320px); background-size: 640px 100%; animation: eb-shimmer 1.3s linear infinite; border-radius: 8px; }\n" +
+  ".eb-pulse { animation: eb-pulse 2.2s ease-in-out infinite; }\n" +
+  ".eb-panel { animation: eb-slide .42s cubic-bezier(.16,1,.3,1) both; }\n" +
+  "@media (max-width: 720px) { .eb-panel { animation-name: eb-up; } .eb-grid2 { grid-template-columns: 1fr !important; } .eb-grid4 { grid-template-columns: 1fr 1fr !important; } }\n" +
+  ".eb-row:hover { background: var(--bg-hover); }\n";
+
+function StyleTag() { return <style dangerouslySetInnerHTML={{ __html: CSS }} />; }
+
+// ─── board ────────────────────────────────────────────────────────────────────
+export default function EmployeeBreakdown({ period, scorecard, storeFilter, openName, onClose, drawerOnly }) {
+  var st = useBreakdown(period, scorecard);
+  var [open, setOpen] = useState(openName || null);
+  var [filter, setFilter] = useState("all");
+  useEffect(function () { if (openName) setOpen(openName); }, [openName]);
+
+  var model = st.model;
+  var list = useMemo(function () {
+    if (!model) return [];
+    return model.people.filter(function (p) { return !storeFilter || storeFilter === "all" || p.store === storeFilter; });
+  }, [model, storeFilter]);
+  var shown = list.filter(function (p) { return filter === "all" || (filter === "attention" ? p.level !== "clear" : p.level === "clear"); });
+
+  function close() { setOpen(null); if (onClose) onClose(); }
+
+  if (drawerOnly) {
+    return (
+      <>
+        <StyleTag />
+        <Drawer name={open} model={model} loading={st.loading} error={st.error} list={model ? model.people : []} onNav={setOpen} onClose={close} period={period} reload={st.reload} />
+      </>
+    );
+  }
+
+  var counts = { critical: 0, warn: 0, clear: 0 };
+  list.forEach(function (p) { counts[p.level]++; });
+
+  return (
+    <div>
+      <StyleTag />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end", justifyContent: "space-between", marginBottom: 18 }}>
+        <div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase", fontWeight: 700 }}>{monthName(period)}</div>
+          <h2 style={{ color: "var(--text-primary)", fontSize: 22, fontWeight: 800, margin: "4px 0 2px", letterSpacing: "-.01em" }}>Team breakdown</h2>
+          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>Everyone on the roster, the biggest warnings first. Click a person for the full breakdown.</div>
+        </div>
+        {model && (
+          <div role="tablist" aria-label="Filter people" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {[
+              { id: "all", label: "Everyone", n: list.length, color: "var(--text-primary)" },
+              { id: "attention", label: "Needs a look", n: counts.critical + counts.warn, color: counts.critical ? "var(--red)" : "var(--orange)" },
+              { id: "clear", label: "All clear", n: counts.clear, color: "var(--green)" },
+            ].map(function (f) {
+              var on = filter === f.id;
+              return (
+                <button key={f.id} role="tab" aria-selected={on} className="eb-btn eb-chip" onClick={function () { setFilter(f.id); }}
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderRadius: 999, cursor: "pointer", fontSize: 12, fontWeight: 700,
+                    border: "1px solid " + (on ? f.color : "var(--border)"), background: on ? tint(f.color, 12) : "var(--bg-card)", color: on ? f.color : "var(--text-secondary)" }}>
+                  {f.label}
+                  <span style={{ minWidth: 20, padding: "1px 7px", borderRadius: 999, background: on ? tint(f.color, 22) : "var(--bg-card-inner)", fontVariantNumeric: "tabular-nums" }}>{f.n}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {model && <Notices bd={model.bd} />}
+
+      {st.error && !model && <ErrorBox text={st.error} onRetry={st.reload} />}
+      {st.loading && !model && <BoardSkeleton />}
+
+      {model && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 14, opacity: st.loading ? 0.6 : 1, transition: "opacity .3s" }}>
+          {shown.map(function (p, i) { return <PersonCard key={p.name} p={p} i={i} onOpen={function () { setOpen(p.name); }} />; })}
+          {!shown.length && (
+            <div style={{ gridColumn: "1 / -1", padding: 40, textAlign: "center", color: "var(--text-secondary)", background: "var(--bg-card)", borderRadius: 14 }}>
+              {filter === "attention" ? "Nobody has a warning right now." : filter === "clear" ? "Everyone has at least one thing to look at." : "Nobody on the roster for this store."}
+            </div>
+          )}
+        </div>
+      )}
+
+      {open && <Drawer name={open} model={model} loading={st.loading} error={st.error} list={shown.length ? shown : list} onNav={setOpen} onClose={close} period={period} reload={st.reload} />}
+    </div>
+  );
+}
+
+function Notices({ bd }) {
+  var items = [];
+  if (bd.attendance_error) items.push({ c: "var(--red)", t: "Attendance could not be read from WhenIWork: " + bd.attendance_error + ". Late clock-ins are missing from every card until it can." });
+  if (bd.reviews_error) items.push({ c: "var(--red)", t: "Named reviews could not be read: " + bd.reviews_error + "." });
+  if (bd.closeouts_unavailable) items.push({ c: "var(--orange)", t: bd.closeouts_unavailable });
+  if (!items.length) return null;
+  return (
+    <div style={{ display: "grid", gap: 8, marginBottom: 14 }}>
+      {items.map(function (n, i) { return <div key={i} role="alert" style={{ padding: "10px 14px", borderRadius: 10, border: "1px solid " + tint(n.c, 40), background: tint(n.c, 10), color: "var(--text-primary)", fontSize: 12 }}>{n.t}</div>; })}
+    </div>
+  );
+}
+
+function ErrorBox({ text, onRetry }) {
+  return (
+    <div role="alert" style={{ padding: 22, borderRadius: 14, border: "1px solid " + tint("var(--red)", 40), background: tint("var(--red)", 8), color: "var(--text-primary)" }}>
+      <div style={{ fontWeight: 800, marginBottom: 4 }}>Could not load the breakdown</div>
+      <div style={{ color: "var(--text-body)", fontSize: 13, marginBottom: 12 }}>{text}</div>
+      <button className="eb-btn" onClick={onRetry} style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "var(--red)", color: "#fff", fontWeight: 700, cursor: "pointer" }}>Try again</button>
+    </div>
+  );
+}
+
+function BoardSkeleton() {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 14 }} aria-busy="true" aria-label="Loading">
+      {Array.from({ length: 6 }).map(function (_, i) {
+        return (
+          <div key={i} style={{ background: "var(--bg-card)", borderRadius: 16, padding: 18, border: "1px solid var(--border-light)" }}>
+            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+              <div className="eb-shimmer" style={{ width: 46, height: 46, borderRadius: 46 }} />
+              <div style={{ flex: 1 }}><div className="eb-shimmer" style={{ height: 14, width: "60%", marginBottom: 8 }} /><div className="eb-shimmer" style={{ height: 10, width: "40%" }} /></div>
+            </div>
+            <div className="eb-shimmer" style={{ height: 54, marginTop: 16 }} />
+            <div className="eb-shimmer" style={{ height: 12, marginTop: 14, width: "80%" }} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PersonCard({ p, i, onOpen }) {
+  var lv = SEV[p.level];
+  var ten = tenure(p.raw.start_date, new Date().toISOString().slice(0, 10));
+  var shownW = p.warnings.slice(0, 3);
+  return (
+    <div className="eb-card" role="button" tabIndex={0} onClick={onOpen} onKeyDown={function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
+      aria-label={"Open full breakdown for " + p.name}
+      style={{ animationDelay: (i * 55) + "ms", position: "relative", overflow: "hidden", cursor: "pointer", background: "var(--bg-card)", borderRadius: 16, padding: "18px 18px 14px 22px", border: "1px solid var(--border-light)" }}>
+      <div className="eb-stripe" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, background: lv.color }} />
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <Avatar name={p.name} store={p.store} size={46} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 11, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ color: storeOf(p.store).color, fontWeight: 700 }}>{storeShort(p.store)}</span>
+            {p.role && <span>· {p.role}</span>}
+            {ten && <span>· {ten}</span>}
+          </div>
+        </div>
+        <Ring score={p.overall} size={48} stroke={4} label="Overall" />
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 14 }}>
+        {CATS.map(function (c) {
+          var r = p.ratings[c.key];
+          var col = r.tier ? TIER[r.tier].color : "var(--text-muted)";
+          return (
+            <div key={c.key} style={{ background: "var(--bg-card-inner)", borderRadius: 10, padding: "8px 6px 7px", textAlign: "center" }} title={c.hint + (r.rank ? ": #" + r.rank + " of " + r.of : ": no data this month")}>
+              <div style={{ color: "var(--text-secondary)", fontSize: 9.5, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase" }}>{c.label}</div>
+              <div style={{ color: col, fontSize: 15, fontWeight: 800, marginTop: 2 }}>{r.rank ? "#" + r.rank : "—"}</div>
+              <RankStrip rating={r} compact />
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={{ display: "grid", gap: 6, marginTop: 12, minHeight: 22 }}>
+        {shownW.map(function (w) {
+          var c = SEV[w.sev].color;
+          return (
+            <div key={w.key} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--text-body)" }}>
+              <span className={w.sev === "critical" ? "eb-pulse" : ""} style={{ width: 8, height: 8, borderRadius: 8, background: c, flex: "none" }} />
+              <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</span>
+              <span style={{ color: c, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{w.stat} <span style={{ fontWeight: 500, color: "var(--text-secondary)" }}>{w.unit}</span></span>
+            </div>
+          );
+        })}
+        {!p.warnings.length && p.positives.slice(0, 1).map(function (x) {
+          return <div key={x.key} style={{ fontSize: 12, color: "var(--green)", fontWeight: 600 }}>{x.icon} {x.text}</div>;
+        })}
+        {!p.warnings.length && !p.positives.length && <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>No warnings.</div>}
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-light)" }}>
+        <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: lv.color }}>{lv.label}</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--cyan)" }}>Full breakdown →</span>
+      </div>
+    </div>
+  );
+}
+
+// ─── drawer ───────────────────────────────────────────────────────────────────
+function Drawer({ name, model, loading, error, list, onNav, onClose, period, reload }) {
+  var panelRef = useRef(null);
+  var closeRef = useRef(null);
+  var p = model ? model.people.find(function (x) { return x.name === name; }) : null;
+  var idx = list.findIndex(function (x) { return x.name === name; });
+  var prev = idx > 0 ? list[idx - 1] : null, next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
+
+  useEffect(function () {
+    var prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    if (closeRef.current) closeRef.current.focus();
+    return function () { document.body.style.overflow = prevOverflow; };
+  }, []);
+  useEffect(function () {
+    function onKey(e) {
+      var tag = (e.target && e.target.tagName) || "";
+      if (e.key === "Escape") onClose();
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (e.key === "ArrowLeft" && prev) onNav(prev.name);
+      if (e.key === "ArrowRight" && next) onNav(next.name);
+    }
+    window.addEventListener("keydown", onKey);
+    return function () { window.removeEventListener("keydown", onKey); };
+  }, [prev, next]);
+  useEffect(function () { if (panelRef.current) panelRef.current.scrollTop = 0; }, [name]);
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label={"Full breakdown for " + name} style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", justifyContent: "flex-end" }}>
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(5,7,12,.55)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", animation: "eb-fade .3s both" }} />
+      <div ref={panelRef} className="eb-panel" style={{ position: "relative", width: "min(940px, 100vw)", height: "100%", overflowY: "auto", background: "var(--bg-page)", borderLeft: "1px solid var(--border)", boxShadow: "-30px 0 60px -30px rgba(0,0,0,.6)" }}>
+        {/* header */}
+        <div style={{ position: "sticky", top: 0, zIndex: 2, background: "color-mix(in srgb, var(--bg-page) 88%, transparent)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", borderBottom: "1px solid var(--border-light)", padding: "12px 20px", display: "flex", alignItems: "center", gap: 8 }}>
+          <button ref={closeRef} className="eb-btn" onClick={onClose} aria-label="Close" style={iconBtn()}>✕</button>
+          <div style={{ flex: 1, color: "var(--text-secondary)", fontSize: 12, fontWeight: 600 }}>Full employee breakdown · {monthName(period)}</div>
+          <button className="eb-btn" onClick={function () { if (prev) onNav(prev.name); }} disabled={!prev} aria-label={prev ? "Previous: " + prev.name : "No previous person"} style={iconBtn(!prev)}>←</button>
+          <span style={{ color: "var(--text-muted)", fontSize: 11, fontVariantNumeric: "tabular-nums", minWidth: 38, textAlign: "center" }}>{idx >= 0 ? (idx + 1) + " / " + list.length : ""}</span>
+          <button className="eb-btn" onClick={function () { if (next) onNav(next.name); }} disabled={!next} aria-label={next ? "Next: " + next.name : "No next person"} style={iconBtn(!next)}>→</button>
+        </div>
+
+        <div style={{ padding: "18px 20px 60px" }}>
+          {error && !model && <ErrorBox text={error} onRetry={reload} />}
+          {loading && !model && <DrawerSkeleton />}
+          {model && !p && <div style={{ color: "var(--text-secondary)", padding: 30 }}>{name} is not on the active roster.</div>}
+          {model && p && <PersonDetail key={p.name} p={p} model={model} period={period} reload={reload} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+function iconBtn(disabled) {
+  return { width: 34, height: 34, borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-card)", color: disabled ? "var(--text-faint)" : "var(--text-primary)", cursor: disabled ? "default" : "pointer", fontSize: 14, fontWeight: 700, opacity: disabled ? 0.5 : 1 };
+}
+function DrawerSkeleton() {
+  return (
+    <div aria-busy="true">
+      <div style={{ display: "flex", gap: 16, alignItems: "center" }}><div className="eb-shimmer" style={{ width: 72, height: 72, borderRadius: 72 }} /><div style={{ flex: 1 }}><div className="eb-shimmer" style={{ height: 22, width: "40%", marginBottom: 10 }} /><div className="eb-shimmer" style={{ height: 12, width: "30%" }} /></div></div>
+      <div className="eb-shimmer" style={{ height: 120, marginTop: 24 }} />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 16 }}>{[0, 1, 2, 3].map(function (i) { return <div key={i} className="eb-shimmer" style={{ height: 160 }} />; })}</div>
+    </div>
+  );
+}
+
+function Section({ title, sub, children, delay, right }) {
+  return (
+    <section className="eb-section" style={{ animationDelay: (delay || 0) + "ms", marginTop: 26 }}>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
+        <div>
+          <h3 style={{ margin: 0, color: "var(--text-primary)", fontSize: 15, fontWeight: 800, letterSpacing: "-.005em" }}>{title}</h3>
+          {sub && <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>{sub}</div>}
+        </div>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function PersonDetail({ p, model, period, reload }) {
+  var bd = model.bd;
+  var raw = p.raw, emp = p.emp;
+  var lv = SEV[p.level];
+  return (
+    <div>
+      {/* identity */}
+      <div className="eb-section" style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+        <Avatar name={p.name} store={p.store} size={72} />
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <div style={{ color: "var(--text-primary)", fontSize: 26, fontWeight: 800, letterSpacing: "-.02em", lineHeight: 1.1 }}>{p.name}</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 6, fontSize: 12, color: "var(--text-secondary)" }}>
+            <span style={{ padding: "3px 10px", borderRadius: 999, background: tint(storeOf(p.store).color, 16), color: storeOf(p.store).color, fontWeight: 700 }}>{storeShort(p.store)}</span>
+            {p.role && <span>{p.role}</span>}
+            {!raw.bonus_eligible && <span style={{ padding: "3px 10px", borderRadius: 999, background: "var(--bg-card)", border: "1px solid var(--border)" }}>Salaried</span>}
+            <span style={{ padding: "3px 10px", borderRadius: 999, background: tint(lv.color, 14), color: lv.color, fontWeight: 800 }}>{lv.label}</span>
+          </div>
+          <StartDate p={p} bd={bd} reload={reload} />
+        </div>
+        <Ring score={p.overall} size={96} stroke={7} label="Overall" />
+      </div>
+
+      {/* warnings */}
+      <Section title={p.warnings.length ? "Needs attention" : "Warnings"} sub={p.warnings.length ? "Worst first. Open one to see exactly which tickets, nights or shifts." : null} delay={60}>
+        {p.warnings.length ? (
+          <div style={{ display: "grid", gap: 10 }}>
+            {p.warnings.map(function (w, i) { return <WarningCard key={w.key} w={w} p={p} bd={bd} defaultOpen={i === 0 && w.sev === "critical"} />; })}
+          </div>
+        ) : (
+          <div style={{ padding: "16px 18px", borderRadius: 14, background: tint("var(--green)", 10), border: "1px solid " + tint("var(--green)", 35), color: "var(--text-primary)", fontSize: 13, fontWeight: 600 }}>
+            ✓ Nothing flagged — no ticket-notes, attendance or close-out warnings.
+          </div>
+        )}
+        {p.positives.length > 0 && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+            {p.positives.map(function (x) { return <span key={x.key} style={{ padding: "6px 12px", borderRadius: 999, background: tint("var(--green)", 12), color: "var(--green)", fontSize: 12, fontWeight: 700 }}>{x.icon} {x.text}</span>; })}
+          </div>
+        )}
+      </Section>
+
+      {/* AI overview */}
+      <Overview p={p} model={model} period={period} />
+
+      {/* ratings */}
+      <Section title="Ratings" sub={"Ranked against everyone on the roster with data that month. #1 is best."} delay={180}>
+        <div className="eb-grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          {CATS.map(function (c, i) { return <RatingTile key={c.key} c={c} r={p.ratings[c.key]} p={p} bd={bd} i={i} />; })}
+        </div>
+      </Section>
+
+      {/* numbers */}
+      <Section title="The numbers" sub={monthName(period) + (bd.is_current ? " so far" : "")} delay={240}>
+        <div className="eb-grid4" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+          <Stat label="Calls answered" value={emp && emp.audit ? emp.audit.total_audits : null}
+            foot={emp && emp.audit && emp.audit.total_audits ? emp.audit.opp_audits + " were new-customer calls" : "No calls with their name on the recording"}
+            note="Counted when they say their name on the recording" />
+          <Stat label="Gross profit / hour" value={raw.gp.per_hour} fmt={function (v) { return money(v); }}
+            foot={raw.gp.per_hour == null ? "No scheduled hours yet" : "Team median " + money(model.teamGpHour)}
+            footColor={raw.gp.per_hour != null && model.teamGpHour != null ? (raw.gp.per_hour >= model.teamGpHour ? "var(--green)" : "var(--orange)") : null}
+            note={"Profit credited " + money(raw.gp.rate_window_gp) + " ÷ " + raw.hours.rate_window + " scheduled hrs" + (bd.gp_rate_window && bd.gp_rate_window.to ? ", through " + dayLabel(bd.gp_rate_window.to) : "")} />
+          <Stat label="Named reviews" value={raw.reviews.month}
+            foot={raw.reviews.d90 + " in 90 days · " + raw.reviews.all_time + " all time"}
+            note={bd.reviews_error ? "Could not be read" : "Google reviews that name them (1★ excluded)"} />
+          <Stat label="Hours scheduled" value={raw.hours.month} fmt={function (v) { return (Math.round(v * 10) / 10).toLocaleString(); }}
+            foot={raw.gp.tickets + " tickets credited · " + money(raw.gp.month) + " profit"} note="WhenIWork schedule, this month to date" />
+        </div>
+        {raw.reviews.recent.length > 0 && (
+          <div style={{ marginTop: 10, padding: "12px 14px", borderRadius: 12, background: "var(--bg-card)", border: "1px solid var(--border-light)" }}>
+            <div style={{ color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 6 }}>Latest review naming {p.name.split(" ")[0]}</div>
+            <div style={{ color: "var(--text-body)", fontSize: 13, lineHeight: 1.5 }}>
+              <span style={{ color: "var(--yellow)" }}>{"★".repeat(raw.reviews.recent[0].rating || 0)}</span>{" "}
+              “{raw.reviews.recent[0].text}” <span style={{ color: "var(--text-secondary)" }}>— {raw.reviews.recent[0].author || "a customer"}, {raw.reviews.recent[0].date ? dayLabel(raw.reviews.recent[0].date) : ""}</span>
+            </div>
+          </div>
+        )}
+      </Section>
+
+      <Attendance p={p} bd={bd} />
+
+      <div style={{ marginTop: 28, color: "var(--text-muted)", fontSize: 11, lineHeight: 1.6 }}>
+        Scores and ranks are the Store Scorecard's own. Accessory figures are the Sales & Repairs import{bd.accessories_imported_at ? " (last imported " + new Date(bd.accessories_imported_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + ")" : ""}. Profit is credited to whoever repaired the ticket. Read {new Date(bd.generated_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.
+      </div>
+    </div>
+  );
+}
+
+function StartDate({ p, bd, reload }) {
+  var auth = useAuth();
+  var [editing, setEditing] = useState(false);
+  var [val, setVal] = useState(p.raw.start_date || "");
+  var [busy, setBusy] = useState(false);
+  var [err, setErr] = useState(null);
+  var today = new Date().toISOString().slice(0, 10);
+  var ten = tenure(p.raw.start_date, today);
+  async function save() {
+    setBusy(true); setErr(null);
+    try {
+      var r = await auth.authFetch("/api/dialpad/employee-breakdown", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set_start_date", name: p.name, start_date: val || null }) });
+      var j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.error || "HTTP " + r.status);
+      setEditing(false); reload();
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  if (!bd.start_date_supported) {
+    return <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)" }}>Length at company: <span style={{ color: "var(--orange)" }}>needs <code>{bd.start_date_migration}</code> run in Supabase</span></div>;
+  }
+  if (editing) {
+    return (
+      <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <label style={{ fontSize: 12, color: "var(--text-secondary)" }} htmlFor="eb-start">Started</label>
+        <input id="eb-start" type="date" value={val} max={today} onChange={function (e) { setVal(e.target.value); }} autoFocus
+          style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, fontFamily: "inherit" }} />
+        <button className="eb-btn" onClick={save} disabled={busy} style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "var(--purple)", color: "#fff", fontWeight: 700, cursor: "pointer", fontSize: 12 }}>{busy ? "Saving…" : "Save"}</button>
+        <button className="eb-btn" onClick={function () { setEditing(false); setVal(p.raw.start_date || ""); setErr(null); }} style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", fontSize: 12 }}>Cancel</button>
+        {err && <span role="alert" style={{ color: "var(--red)", fontSize: 12 }}>{err}</span>}
+      </div>
+    );
+  }
+  return (
+    <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)", display: "flex", gap: 8, alignItems: "center" }}>
+      {p.raw.start_date ? (
+        <span>With the company <b style={{ color: "var(--text-primary)" }}>{ten}</b> · since {new Date(p.raw.start_date + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</span>
+      ) : <span>Length at company not set</span>}
+      <button className="eb-btn" onClick={function () { setEditing(true); }} style={{ padding: "3px 10px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--bg-card)", color: "var(--cyan)", cursor: "pointer", fontSize: 11, fontWeight: 700 }}>{p.raw.start_date ? "Edit" : "Add start date"}</button>
+    </div>
+  );
+}
+
+function WarningCard({ w, p, bd, defaultOpen }) {
+  var [open, setOpen] = useState(!!defaultOpen);
+  var c = SEV[w.sev].color;
+  var raw = p.raw;
+  return (
+    <div style={{ borderRadius: 14, border: "1px solid " + tint(c, 35), background: "linear-gradient(135deg, " + tint(c, 10) + ", var(--bg-card) 70%)", overflow: "hidden" }}>
+      <button className="eb-btn" onClick={function () { setOpen(!open); }} aria-expanded={open}
+        style={{ width: "100%", textAlign: "left", display: "flex", gap: 14, alignItems: "center", padding: "14px 16px", background: "transparent", border: "none", cursor: "pointer", color: "inherit", fontFamily: "inherit" }}>
+        <div style={{ width: 44, height: 44, borderRadius: 12, background: tint(c, 18), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, flex: "none" }}>{w.icon}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 14 }}>{w.title}</div>
+          <div style={{ color: "var(--text-body)", fontSize: 12.5, marginTop: 2, lineHeight: 1.45 }}>{w.detail}</div>
+        </div>
+        <div style={{ textAlign: "right", flex: "none" }}>
+          <div style={{ color: c, fontSize: 26, fontWeight: 800, lineHeight: 1 }}><Num value={w.stat} /></div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 10.5 }}>{w.unit}</div>
+        </div>
+        <span style={{ color: "var(--text-secondary)", transform: open ? "rotate(180deg)" : "none", transition: "transform .25s" }}>⌄</span>
+      </button>
+      <div style={{ display: "grid", gridTemplateRows: open ? "1fr" : "0fr", transition: "grid-template-rows .35s cubic-bezier(.2,.8,.2,1)" }}>
+        <div style={{ overflow: "hidden" }}>
+          <div style={{ padding: "0 16px 14px 74px" }}>
+            {w.key === "notes" && (
+              <div>
+                <div style={{ display: "grid", gap: 2 }}>
+                  {raw.notes.tickets.map(function (t) {
+                    return (
+                      <a key={t.ticket_number} className="eb-row" href={"https://cpr.repairq.io/ticket/" + t.ticket_number} target="_blank" rel="noreferrer"
+                        style={{ display: "grid", gridTemplateColumns: "92px 1fr auto auto", gap: 10, padding: "6px 8px", borderRadius: 8, textDecoration: "none", color: "var(--text-body)", fontSize: 12, alignItems: "center" }}>
+                        <span style={{ color: "var(--cyan)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>#{t.ticket_number}</span>
+                        <span style={{ overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{t.device || "—"}</span>
+                        <span style={{ color: "var(--text-secondary)" }}>{dayLabel(t.date)}</span>
+                        <span style={{ color: scoreColor(t.score), fontWeight: 800, minWidth: 28, textAlign: "right" }}>{t.score}</span>
+                      </a>
+                    );
+                  })}
+                </div>
+                {raw.notes.below > raw.notes.tickets.length && <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 6 }}>Showing the {raw.notes.tickets.length} most recent of {raw.notes.below}. Ticket Compliance has the full list.</div>}
+              </div>
+            )}
+            {w.key === "late" && <IncidentList incidents={raw.attendance.incidents} />}
+            {w.key === "closeout" && (
+              <div style={{ display: "grid", gap: 4 }}>
+                {raw.closes.missed.map(function (m) {
+                  return <div key={m.store + m.date} style={{ fontSize: 12.5, color: "var(--text-body)" }}>• {dayLabel(m.date)} — closed {storeShort(m.store)} alone, no close-out on file</div>;
+                })}
+                <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 4 }}>The closer is whoever's WhenIWork shift ends last at that store that day. Counted from {dayLabel(bd.rules.closeouts_counted_from)}; store closures and holidays are skipped.</div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function IncidentList({ incidents }) {
+  if (!incidents || !incidents.length) return <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>None in 90 days.</div>;
+  return (
+    <div style={{ display: "grid", gap: 2 }}>
+      {incidents.map(function (r, i) {
+        var late = r.status === "late";
+        var mins = late ? (r.minutes_late < 10 && r.seconds_late ? Math.floor(r.seconds_late / 60) + "m " + String(r.seconds_late % 60).padStart(2, "0") + "s" : r.minutes_late >= 60 ? Math.floor(r.minutes_late / 60) + "h " + (r.minutes_late % 60) + "m" : r.minutes_late + " min") : null;
+        return (
+          <div key={i} className="eb-row" style={{ display: "grid", gridTemplateColumns: "110px 1fr auto", gap: 10, padding: "6px 8px", borderRadius: 8, fontSize: 12, alignItems: "center" }}>
+            <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{dayLabel(r.date)}</span>
+            <span style={{ color: "var(--text-secondary)" }}>{storeShort(r.store)} · scheduled {r.scheduled}{late ? " · punched " + r.punched : ""}</span>
+            <span style={{ color: late ? (r.minutes_late >= 30 ? "var(--red)" : "var(--orange)") : "var(--red)", fontWeight: 800 }}>{late ? "+" + mins : "No clock-in"}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function RatingTile({ c, r, p, bd, i }) {
+  var emp = p.emp, raw = p.raw;
+  var col = r.tier ? TIER[r.tier].color : "var(--text-muted)";
+  var headline, headFmt, sub = [];
+  if (c.key === "sales") {
+    headline = emp && emp.repairs ? emp.repairs.accy_gp : null; headFmt = function (v) { return money(v); };
+    var accSales = raw.accessories.sales;
+    sub = [
+      ["Accessory sales", money(accSales)],
+      ["Units sold", raw.accessories.units.toLocaleString()],
+      ["Profit margin", accSales > 0 ? Math.round((raw.accessories.gp / accSales) * 100) + "%" : "—"],
+    ];
+  } else if (c.key === "repairs") {
+    headline = emp && emp.repairs ? emp.repairs.score : null;
+    sub = [
+      ["Repairs", emp && emp.repairs ? (emp.repairs.total_repairs + " (" + emp.repairs.phone_tickets + " phone · " + emp.repairs.other_tickets + " other)") : "—"],
+      ["Profit credited", money(raw.gp.month)],
+      ["Cleanings", emp && emp.repairs ? emp.repairs.clean_count : "—"],
+    ];
+  } else if (c.key === "tickets") {
+    headline = r.value;
+    var cp = emp && emp.compliance;
+    sub = [
+      ["Tickets graded", cp ? cp.tickets_graded : "—"],
+      ["As intake", cp && cp.intake_role && cp.intake_role.avg != null ? cp.intake_role.avg + " avg · " + cp.intake_role.tickets : "—"],
+      ["As repairer", cp && cp.repair_role && cp.repair_role.avg != null ? cp.repair_role.avg + " avg · " + cp.repair_role.tickets : "—"],
+    ];
+  } else {
+    headline = r.value;
+    var au = emp && emp.audit;
+    sub = [
+      ["Avg audit score", au && au.total_audits ? au.avg_pct + "%" : "—"],
+      ["Appointment offered", au && au.opp_audits ? au.appt_rate + "%" : "—"],
+      ["Warranty mentioned", au && au.opp_audits ? au.warranty_rate + "%" : "—"],
+    ];
+  }
+  var isScore = c.key !== "sales";
+  return (
+    <div className="eb-section" style={{ animationDelay: (200 + i * 70) + "ms", background: "var(--bg-card)", borderRadius: 16, padding: 16, border: "1px solid var(--border-light)", position: "relative", overflow: "hidden" }}>
+      <div style={{ position: "absolute", inset: "0 0 auto 0", height: 3, background: "linear-gradient(90deg, " + col + ", transparent)" }} />
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+        <div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 11, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" }}>{c.icon} {c.label}</div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 11 }}>{c.hint}</div>
+        </div>
+        {r.rank ? (
+          <div style={{ textAlign: "right" }}>
+            <div style={{ display: "inline-block", padding: "4px 10px", borderRadius: 999, background: tint(col, 16), color: col, fontWeight: 800, fontSize: 13 }}>#{r.rank} <span style={{ fontWeight: 600, opacity: .8 }}>of {r.of}</span></div>
+            {r.tier && <div style={{ color: col, fontSize: 10.5, fontWeight: 700, marginTop: 3 }}>{TIER[r.tier].label}</div>}
+          </div>
+        ) : <div style={{ color: "var(--text-muted)", fontSize: 11 }}>No data</div>}
+      </div>
+      <div style={{ color: isScore ? scoreColor(headline) : "var(--text-primary)", fontSize: 34, fontWeight: 800, letterSpacing: "-.02em", marginTop: 6, lineHeight: 1.1 }}>
+        <Num value={headline} fmt={headFmt} />{isScore && headline != null && <span style={{ color: "var(--text-muted)", fontSize: 14, fontWeight: 600 }}> /100</span>}
+      </div>
+      <RankStrip rating={r} />
+      <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)", fontSize: 9.5, margin: "0 2px 8px" }}><span>lowest</span><span>best</span></div>
+      <div style={{ display: "grid", gap: 5 }}>
+        {sub.map(function (s) {
+          return <div key={s[0]} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}><span style={{ color: "var(--text-secondary)" }}>{s[0]}</span><span style={{ color: "var(--text-primary)", fontWeight: 700, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{s[1]}</span></div>;
+        })}
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-light)" }}>
+        {r.history.slice().reverse().map(function (h) {
+          var hc = h.tier ? TIER[h.tier].color : "var(--text-muted)";
+          return (
+            <div key={h.period} style={{ flex: 1, textAlign: "center", padding: "5px 4px", borderRadius: 8, background: h.rank ? tint(hc, 10) : "var(--bg-card-inner)" }} title={monthName(h.period) + (h.rank ? ": #" + h.rank + " of " + h.of : ": no data")}>
+              <div style={{ color: "var(--text-secondary)", fontSize: 9.5, fontWeight: 700, textTransform: "uppercase" }}>{monthName(h.period, true)}</div>
+              <div style={{ color: hc, fontSize: 12.5, fontWeight: 800 }}>{h.rank ? "#" + h.rank : "—"}</div>
+            </div>
+          );
+        })}
+      </div>
+      {r.pattern && <div style={{ marginTop: 8, fontSize: 11.5, fontWeight: 700, color: TIER[r.pattern.tier].color }}>{r.pattern.tier === "top" ? "▲" : r.pattern.tier === "bottom" ? "▼" : "◆"} {r.pattern.text}</div>}
+    </div>
+  );
+}
+
+function Stat({ label, value, fmt, foot, footColor, note }) {
+  return (
+    <div className="eb-section" style={{ background: "var(--bg-card)", borderRadius: 14, padding: "14px 14px 12px", border: "1px solid var(--border-light)" }} title={note || undefined}>
+      <div style={{ color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" }}>{label}</div>
+      <div style={{ color: "var(--text-primary)", fontSize: 26, fontWeight: 800, marginTop: 4, letterSpacing: "-.02em" }}><Num value={value} fmt={fmt} /></div>
+      <div style={{ color: footColor || "var(--text-secondary)", fontSize: 11.5, marginTop: 2, fontWeight: footColor ? 700 : 500 }}>{foot}</div>
+      {note && <div style={{ color: "var(--text-muted)", fontSize: 10.5, marginTop: 6, lineHeight: 1.4 }}>{note}</div>}
+    </div>
+  );
+}
+
+function Attendance({ p, bd }) {
+  var [win, setWin] = useState(30);
+  var a = p.raw.attendance;
+  var body;
+  if (bd.attendance_error) body = <div role="alert" style={{ color: "var(--red)", fontSize: 13 }}>WhenIWork could not be read: {bd.attendance_error}</div>;
+  else if (!a) body = <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>No WhenIWork record found for {p.name}.</div>;
+  else if (!a.tracked) body = <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{p.name} does not clock in (salaried), so there is nothing to judge.</div>;
+  else {
+    var w = a.windows[win];
+    var onTime = w.judged ? Math.round(((w.judged - w.late - w.no_punch) / w.judged) * 100) : null;
+    var clean = w.late === 0 && w.no_punch === 0 && w.judged > 0;
+    // Same window the route counted with: the last `win` Indiana days ending today.
+    var sd = new Date(bd.today + "T12:00:00Z"); sd.setUTCDate(sd.getUTCDate() - (win - 1));
+    var since = sd.toISOString().slice(0, 10);
+    var inWin = (a.incidents || []).filter(function (r) { return r.date >= since; });
+    body = (
+      <div>
+        {clean && (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderRadius: 12, background: tint("var(--green)", 12), border: "1px solid " + tint("var(--green)", 35), marginBottom: 10 }}>
+            <span style={{ fontSize: 20 }}>✨</span>
+            <span style={{ color: "var(--text-primary)", fontWeight: 700, fontSize: 13 }}>No late or missed shifts in the last {win} days — {w.judged} of {w.judged} on time.</span>
+          </div>
+        )}
+        <div className="eb-grid4" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+          <Stat label="On time" value={onTime} fmt={function (v) { return Math.round(v) + "%"; }} foot={w.judged + " shifts judged"} />
+          <Stat label="Late" value={w.late} foot={w.late ? w.minutes_late + " min late in total" : "None"} footColor={w.late ? "var(--orange)" : "var(--green)"} />
+          <Stat label="No clock-in" value={w.no_punch} foot={w.no_punch ? "Shift with no punch" : "None"} footColor={w.no_punch ? "var(--red)" : "var(--green)"} />
+          <Stat label="Worst" value={w.worst || 0} fmt={function (v) { var m = Math.round(v); return m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m"; }} foot={w.worst ? "latest arrival" : "—"} />
+        </div>
+        {inWin.length > 0 && <div style={{ marginTop: 10, background: "var(--bg-card)", borderRadius: 12, padding: 8, border: "1px solid var(--border-light)" }}><IncidentList incidents={inWin} /></div>}
+      </div>
+    );
+  }
+  return (
+    <Section title="Attendance" sub={"Late means clocked in more than " + bd.rules.late_after_min + " minutes after the scheduled start, judged on the punch, not an edited timesheet."} delay={300}
+      right={a && a.tracked && !bd.attendance_error ? (
+        <div role="tablist" aria-label="Attendance window" style={{ display: "flex", background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 10, padding: 3, position: "relative" }}>
+          {bd.rules.attendance_windows.map(function (d) {
+            var on = d === win;
+            return <button key={d} role="tab" aria-selected={on} className="eb-btn eb-chip" onClick={function () { setWin(d); }}
+              style={{ padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "var(--text-secondary)" }}>{d} days</button>;
+          })}
+        </div>
+      ) : null}>
+      {body}
+    </Section>
+  );
+}
+
+// ─── AI overview ──────────────────────────────────────────────────────────────
+function factsFor(p, model, period) {
+  var raw = p.raw, emp = p.emp, bd = model.bd;
+  function rk(k) { var r = p.ratings[k]; return { rank: r.rank, of: r.of, history: r.history.map(function (h) { return { month: h.period, rank: h.rank, of: h.of }; }) }; }
+  var a = raw.attendance && raw.attendance.tracked ? raw.attendance.windows : null;
+  return {
+    name: p.name, store: storeShort(p.store), role: p.role, month: period, month_in_progress: bd.is_current,
+    tenure: tenure(raw.start_date, bd.today),
+    overall_score: p.overall,
+    sales: Object.assign({ accessory_profit: emp && emp.repairs ? Math.round(emp.repairs.accy_gp) : null, accessory_sales: Math.round(raw.accessories.sales), units: raw.accessories.units }, rk("sales")),
+    repairs: Object.assign({ score: emp && emp.repairs ? emp.repairs.score : null, repairs: emp && emp.repairs ? emp.repairs.total_repairs : null, profit_credited: Math.round(raw.gp.month) }, rk("repairs")),
+    tickets: Object.assign({ score: p.ratings.tickets.value, graded: emp && emp.compliance ? emp.compliance.tickets_graded : 0 }, rk("tickets")),
+    phone: Object.assign({ score: p.ratings.phone.value, calls_answered: emp && emp.audit ? emp.audit.total_audits : 0, avg_audit_pct: emp && emp.audit ? emp.audit.avg_pct : null, appointment_offered_pct: emp && emp.audit ? emp.audit.appt_rate : null, warranty_mentioned_pct: emp && emp.audit ? emp.audit.warranty_rate : null }, rk("phone")),
+    gp_per_scheduled_hour: raw.gp.per_hour, team_median_gp_per_hour: model.teamGpHour != null ? Math.round(model.teamGpHour) : null,
+    attendance: a ? { last30: a[30], last60: a[60], last90: a[90] } : (raw.attendance && raw.attendance.tracked === false ? "does not clock in (salaried)" : "not available"),
+    ticket_notes_last_60_days: { under_40: raw.notes.below, graded: raw.notes.graded },
+    missed_closeouts_on_solo_close: raw.closes.missed.length, solo_closes: raw.closes.solo,
+    named_reviews: { this_month: raw.reviews.month, last_90_days: raw.reviews.d90 },
+    warnings: p.warnings.map(function (w) { return w.title + " — " + w.detail; }),
+    pattern: p.patterns.map(function (x) { return x.text; }),
+  };
+}
+
+function Overview({ p, model, period }) {
+  var auth = useAuth();
+  var key = "eb-ai|" + p.name + "|" + period + "|" + model.bd.today;
+  var [state, setState] = useState(function () {
+    try { var c = sessionStorage.getItem(key); if (c) return { data: JSON.parse(c) }; } catch (e) {}
+    return {};
+  });
+  var write = useCallback(async function () {
+    setState({ loading: true });
+    try {
+      var r = await auth.authFetch("/api/dialpad/employee-breakdown", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "overview", name: p.name, period: period, facts: factsFor(p, model, period) }) });
+      var j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.error || "HTTP " + r.status);
+      try { sessionStorage.setItem(key, JSON.stringify(j)); } catch (e) {}
+      setState({ data: j });
+    } catch (e) { setState({ error: e.message }); }
+  }, [key]);
+  var d = state.data;
+  return (
+    <Section title="Overview" sub="Patterns are computed from three months of the scorecard. The written read is AI, from these numbers only." delay={120}
+      right={<button className="eb-btn" onClick={write} disabled={state.loading}
+        style={{ padding: "8px 14px", borderRadius: 10, border: "none", cursor: state.loading ? "wait" : "pointer", fontWeight: 800, fontSize: 12, color: "#fff", background: "linear-gradient(135deg, var(--purple), var(--pink))", boxShadow: "0 8px 20px -10px var(--purple)" }}>
+        {state.loading ? "Writing…" : d ? "↻ Rewrite" : "✦ Write overview"}</button>}>
+      <div style={{ borderRadius: 16, padding: 16, background: "linear-gradient(135deg, " + tint("var(--purple)", 12) + ", " + tint("var(--cyan)", 6) + " 60%, var(--bg-card))", border: "1px solid " + tint("var(--purple)", 30) }}>
+        {p.patterns.length > 0 ? (
+          <div style={{ display: "grid", gap: 6, marginBottom: d || state.loading || state.error ? 14 : 0 }}>
+            {p.patterns.map(function (x) {
+              var c = TIER[x.tier].color;
+              return <div key={x.text} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}><span style={{ color: c }}>{x.tier === "top" ? "▲" : x.tier === "bottom" ? "▼" : "◆"}</span>{x.text}</div>;
+            })}
+          </div>
+        ) : (
+          <div style={{ color: "var(--text-secondary)", fontSize: 12.5, marginBottom: d || state.loading || state.error ? 14 : 0 }}>No category held the same third of the company for all of {monthName(model.periods[2], true)}–{monthName(model.periods[0], true)}.</div>
+        )}
+        {state.loading && <div style={{ display: "grid", gap: 8 }}><div className="eb-shimmer" style={{ height: 18, width: "70%" }} /><div className="eb-shimmer" style={{ height: 12 }} /><div className="eb-shimmer" style={{ height: 12, width: "85%" }} /><div className="eb-shimmer" style={{ height: 12, width: "60%" }} /></div>}
+        {state.error && <div role="alert" style={{ color: "var(--red)", fontSize: 12.5 }}>The overview could not be written: {state.error}</div>}
+        {d && !state.loading && (
+          <div style={{ animation: "eb-rise .5s both" }}>
+            <div style={{ color: "var(--text-primary)", fontSize: 17, fontWeight: 800, lineHeight: 1.35, letterSpacing: "-.01em" }}>{d.headline}</div>
+            <div className="eb-grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginTop: 12 }}>
+              <AiList title="Strengths" items={d.strengths} color="var(--green)" mark="+" />
+              <AiList title="To improve" items={d.improve} color="var(--orange)" mark="–" />
+            </div>
+            {d.this_week && d.this_week.length > 0 && <div style={{ marginTop: 12 }}><AiList title="This week" items={d.this_week} color="var(--cyan)" mark="→" /></div>}
+            <div style={{ color: "var(--text-muted)", fontSize: 10.5, marginTop: 10 }}>Written {new Date(d.generated_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} from the figures on this page. Check anything before acting on it.</div>
+          </div>
+        )}
+        {!d && !state.loading && !state.error && <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>Press <b>Write overview</b> for a short read with recommendations.</div>}
+      </div>
+    </Section>
+  );
+}
+function AiList({ title, items, color, mark }) {
+  if (!items || !items.length) return null;
+  return (
+    <div>
+      <div style={{ color: color, fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 6 }}>{title}</div>
+      <div style={{ display: "grid", gap: 6 }}>
+        {items.map(function (t, i) { return <div key={i} style={{ display: "flex", gap: 8, fontSize: 13, color: "var(--text-body)", lineHeight: 1.45 }}><span style={{ color: color, fontWeight: 800 }}>{mark}</span><span>{t}</span></div>; })}
+      </div>
+    </div>
+  );
+}
