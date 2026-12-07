@@ -554,10 +554,13 @@ function Drawer({ name, model, loading, error, list, onNav, onClose, period, rel
 
   return (
     <div role="dialog" aria-modal="true" aria-label={"Full breakdown for " + name} style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", justifyContent: "flex-end" }}>
-      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(5,7,12,.55)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", animation: "eb-fade .3s both" }} />
-      <div ref={panelRef} className="eb-panel" style={{ position: "relative", width: "min(940px, 100vw)", height: "100%", overflowY: "auto", background: "var(--bg-page)", borderLeft: "1px solid var(--border)", boxShadow: "-30px 0 60px -30px rgba(0,0,0,.6)" }}>
+      {/* No backdrop-filter anywhere in here: measured on Eric's machine, a
+          blurred full-screen scrim took the page from ~37 fps to ~3, with
+          single frames of 15 s. A solid scrim reads the same and costs nothing. */}
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(5,7,12,.68)", animation: "eb-fade .3s both" }} />
+      <div ref={panelRef} className="eb-panel" style={{ position: "relative", width: "min(940px, 100vw)", height: "100%", overflowY: "auto", background: "var(--bg-page)", borderLeft: "1px solid var(--border)", boxShadow: "-8px 0 24px rgba(0,0,0,.35)", contain: "layout paint", transform: "translateZ(0)" }}>
         {/* header */}
-        <div style={{ position: "sticky", top: 0, zIndex: 2, background: "color-mix(in srgb, var(--bg-page) 88%, transparent)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", borderBottom: "1px solid var(--border-light)", padding: "12px 20px", display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--bg-page)", borderBottom: "1px solid var(--border-light)", padding: "12px 20px", display: "flex", alignItems: "center", gap: 8 }}>
           <button ref={closeRef} className="eb-btn" onClick={onClose} aria-label="Close" style={iconBtn()}>✕</button>
           <div style={{ flex: 1, color: "var(--text-secondary)", fontSize: 12, fontWeight: 600 }}>Full employee breakdown · {monthName(period)}</div>
           <button className="eb-btn" onClick={function () { if (prev) onNav(prev.name); }} disabled={!prev} aria-label={prev ? "Previous: " + prev.name : "No previous person"} style={iconBtn(!prev)}>←</button>

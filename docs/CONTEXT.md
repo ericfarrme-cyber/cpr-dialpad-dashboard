@@ -1774,6 +1774,32 @@ edit and on making Attendance admin-only.
   • Calendar-month labor will **not** equal the P&L month: a pay period (~23rd–22nd) straddles two months. The pay
     period table is where the two reconcile; the screen says so.
 
+10bq. **Full employee breakdown — SHIPPED 2026-12-07** (`ae5a260`, `a68a12a`, `ae28e74`, `de2910e`). Matt's "Roster
+Breakdown" email; Eric: *"make sure this is jaw dropping ui/ux experience with animations, simple to use and accurate"*;
+"Sales rating" = **accessory profit + sales numbers** (Eric). Main tab **Store Scorecard → Employee Breakdown**; a
+**Full Breakdown** sub-tab (team board, worst warnings first) and a **"Full employee breakdown"** button on an expanded
+employee row open a slide-over per person (← → between people, Esc closes). **Admin only** (route `employee-breakdown`
+gates it; attendance has been admin-only since 12-05).
+  • **Every figure reads the owning screen's rule, and was checked against it on production for all 8 people, Nov 2026:**
+    profit credited = Sales & Repairs `gp` to the cent (and ticket counts); late clock-ins in 30 days = Attendance tab;
+    named reviews = the credits queue; accessory profit = the scorecard's `accy_gp`. Scores and ranks are the scorecard's
+    own (`/api/dialpad/scorecard` for the month and the two before), never re-scored.
+  • Ratings: Sales (accessory profit, plus sales $ / units / margin from `sales_accessory`), Repairs, Tickets, Phone —
+    rank among people with data that month, ties share, with a 3-month history. A **pattern** is written only when all
+    three months sit in the same third, and it states the ranks ("Bottom third … 3 months running (#8, #7, #8 of 8)").
+    Numbers: calls answered (named on the recording = audits), **GP per scheduled hour** (completed days only, vs team
+    median), named reviews (month / 90 days / all time, 1★ and "not them" excluded), hours scheduled.
+  • Warnings, sorted to the top: **tickets under 40 on notes** (60 days, Sale excluded), **late clock-ins** 30/60/90
+    days (punch, not timesheet), **solo close with no cash close-out** (closer = last WhenIWork shift to end at that store
+    that day; counted from 12-03; closures/holidays skipped). Calibrated so the board is not furniture: one late clock-in
+    or under 15% weak notes is a grey note, not "needs a look". **First read: Andrew McLelland — 72 of 124 tickets under
+    40 on notes (58%), 5 late in 30 days, and no close-out on his solo closes Dec 5 and Dec 6 at Bloomington.**
+  • **AI overview** (button, `AI_MODEL`, from the page's own numbers, cached per person per day) — verified live on Andrew.
+  • ⚠ **Length at company needs `sql/migration_roster_start_date.sql` pasted**; until then the panel says so. After it,
+    an admin types each start date on the panel.
+  • A month under 10 days old shows a notice and a one-click jump to the last full month — the warnings look back
+    30–90 days and are reliable early; ranks are not.
+
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
 12. **Console demand analytics.** Keyword/device extraction from call transcripts ("how many PS5 opportunity calls in Indy this month?") surfaced on the Advanced Repair tab → answers whether the constraint is call volume (marketing) vs conversion (pricing/turnaround/phone skills).
@@ -1827,6 +1853,10 @@ edit and on making Attendance admin-only.
 ---
 
 ## 8. Recent changes log
+- **2026-12-07** — **Full employee breakdown** (§ 10bq): Store Scorecard is now Employee Breakdown, with a team board
+  and a per-person slide-over — four ranked ratings with 3-month history, GP per hour, calls, named reviews, attendance
+  30/60/90, and warnings for weak ticket notes, late clock-ins and solo closes with no cash close-out. Every number was
+  reconciled to the screen that owns it for all eight people. Also: Copy Last Month's Expenses no longer carries payroll.
 - **2026-12-05** — **Matt's "Dashboard Changes" built** (§ 10bp): Attendance went admin-only with any-day navigation,
   a person picker with a "late x times in y" sentence, and a review on every late / missed / typed-in clock-in. The
   payroll import was locked down (it had been open to anyone, answered failures with 200, and silently fell back to
