@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip } from "recharts";
 import { STORES } from "@/lib/constants";
+import EmployeeBreakdown from "@/components/EmployeeBreakdown";
 
 var STORE_KEYS = Object.keys(STORES);
 
@@ -48,6 +49,10 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
   var [editingKey, setEditingKey] = useState(null);
   var [editVal, setEditVal] = useState("");
   var [configMsg, setConfigMsg] = useState(null);
+  // Full employee breakdown (Matt, 2026-12-07). Admin only, like Attendance:
+  // it carries punctuality and per-person profit. The route is the real gate.
+  var isAdmin = viewAs === "admin";
+  var [breakdownFor, setBreakdownFor] = useState(null);
 
   // Period selector — generate last 12 months
   var now = new Date();
@@ -111,7 +116,9 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
 
   var scorecardSubtabs = isEmployeeView || viewAs === "employee"
     ? [{id:"scores",label:isEmployeeView?"My Scores":"Scores",icon:"\uD83C\uDFC6"}]
-    : [{id:"scores",label:"Scores",icon:"\uD83C\uDFC6"},{id:"config",label:"Scoring Config",icon:"\u2699\uFE0F"}];
+    : [{id:"scores",label:"Scores",icon:"\uD83C\uDFC6"}]
+        .concat(isAdmin ? [{id:"breakdown",label:"Full Breakdown",icon:"\uD83E\uDDED"}] : [])
+        .concat([{id:"config",label:"Scoring Config",icon:"\u2699\uFE0F"}]);
 
   var radarData = [
     { category: "Repairs", fullMark: 100 },
@@ -140,7 +147,7 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
             return <button key={v.id} onClick={function(){setView(v.id);}} style={{ padding:"8px 14px",borderRadius:8,border:"none",cursor:"pointer",background:view===v.id?"#7B2FFF22":"var(--bg-card)",color:view===v.id?"var(--purple)":"var(--text-secondary)",fontSize:12,fontWeight:600 }}>{v.icon+" "+v.label}</button>;
           })}
         </div>
-        {view === "scores" && (
+        {(view === "scores" || view === "breakdown") && (
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ color: "var(--text-muted)", fontSize: 11 }}>{"\uD83D\uDCC5"}</span>
             <select value={selectedPeriod} onChange={function(e) { setSelectedPeriod(e.target.value); }}
@@ -268,6 +275,14 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
             Recalculate Scores
           </button>
         </div>
+      )}
+
+      {/* ═══ FULL BREAKDOWN (admin) ═══ */}
+      {view === "breakdown" && isAdmin && (
+        <EmployeeBreakdown period={selectedPeriod} scorecard={data} storeFilter={storeFilter} />
+      )}
+      {breakdownFor && isAdmin && (
+        <EmployeeBreakdown drawerOnly period={selectedPeriod} scorecard={data} storeFilter={storeFilter} openName={breakdownFor} onClose={function() { setBreakdownFor(null); }} />
       )}
 
       {/* ═══ SCORES VIEW ═══ */}
@@ -430,6 +445,14 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
                         )}
                       </div>
                     </div>
+                    {isAdmin && (
+                      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
+                        <button onClick={function(e) { e.stopPropagation(); setBreakdownFor(emp.name); }}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 18px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 800, color: "#fff", background: "linear-gradient(135deg, var(--purple), var(--pink))", boxShadow: "0 10px 24px -12px var(--purple)" }}>
+                          {"🧭 Full employee breakdown →"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
