@@ -49,6 +49,12 @@ function addDays(ymd, n) {
   return d.toISOString().slice(0, 10);
 }
 function r2(n) { return Math.round(n * 100) / 100; }
+// Cut at a word boundary and say so -- a quote that stops mid-word reads as a bug.
+function clip(s, n) {
+  if (s.length <= n) return s;
+  var cut = s.slice(0, n), sp = cut.lastIndexOf(" ");
+  return (sp > n * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,.;:!-]+$/, "") + "…";
+}
 function monthEnd(ym) {
   var p = ym.split("-"); var d = new Date(Date.UTC(+p[0], +p[1], 0));
   return d.toISOString().slice(0, 10);
@@ -233,7 +239,7 @@ export async function GET(request) {
           p.reviews.all_time++;
           if (r.period === period) p.reviews.month++;
           if (day && day >= d90) p.reviews.d90++;
-          p.reviews.recent.push({ date: day, rating: r.rating, store: r.store, page: r.listing_label || r.listing_type, author: r.author, text: r.text ? String(r.text).slice(0, 220) : "" });
+          p.reviews.recent.push({ date: day, rating: r.rating, store: r.store, page: r.listing_label || r.listing_type, author: r.author, text: r.text ? clip(String(r.text), 240) : "" });
         });
       });
       Object.keys(people).forEach(function (n) {

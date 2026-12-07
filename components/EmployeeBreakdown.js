@@ -113,7 +113,15 @@ function buildModel(bd, scs, periods) {
       var full = history.filter(function (h) { return h.tier; });
       var pattern = null;
       if (full.length === 3 && full.every(function (h) { return h.tier === full[0].tier; })) {
-        pattern = { tier: full[0].tier, text: "Consistently graded " + TIER[full[0].tier].word + " in " + c.label + " across the company (3 of 3 months)" };
+        // Say exactly what was measured: the third, and the ranks behind it.
+        // "Graded worst" would overstate a run of #7, #8, #7.
+        var ranks = full.slice().reverse().map(function (h) { return "#" + h.rank; }).join(", ");
+        var ofs = full.map(function (h) { return h.of; });
+        var allSame = full.every(function (h) { return h.rank === full[0].rank; });
+        var lead = allSame && full[0].rank === 1 ? "Ranked #1 in the company"
+          : full.every(function (h) { return h.rank === h.of; }) ? "Ranked last in the company"
+          : (full[0].tier === "top" ? "Top third of the company" : full[0].tier === "bottom" ? "Bottom third of the company" : "Middle of the company");
+        pattern = { tier: full[0].tier, text: lead + " at " + c.label + ", 3 months running (" + ranks + " of " + Math.max.apply(null, ofs) + ")" };
       }
       ratings[c.key] = Object.assign({ rank: null, of: null, tier: null, value: null, others: [] }, r || {}, { history: history, pattern: pattern });
     });
@@ -123,7 +131,9 @@ function buildModel(bd, scs, periods) {
     var n = p.notes;
     if (n.below > 0) {
       var share = n.graded ? n.below / n.graded : 0;
-      var sev = n.below >= 10 && share >= 0.3 ? "critical" : (n.below >= 3 || share >= 0.15) ? "warn" : "info";
+      // A share, not a raw count: everyone writes a weak note now and then, and a
+      // board where all eight are flagged stops being read.
+      var sev = n.below >= 10 && share >= 0.3 ? "critical" : (n.below >= 3 && share >= 0.15) ? "warn" : "info";
       warnings.push({ key: "notes", sev: sev, icon: "📝", title: "Tickets with no post-test notes",
         stat: n.below, unit: n.below === 1 ? "ticket" : "tickets",
         detail: n.below + " of " + n.graded + " repair tickets in the last " + rules.notes_window_days + " days scored under " + rules.notes_below + " on notes (" + Math.round(share * 100) + "%)." });
@@ -135,7 +145,8 @@ function buildModel(bd, scs, periods) {
       var bad30 = w30.late + w30.no_punch;
       if (w90.late + w90.no_punch > 0) {
         var lateShare30 = w30.judged ? bad30 / w30.judged : 0;
-        var sevA = (w30.late >= 4 || lateShare30 >= 0.25 || w30.no_punch >= 2) ? "critical" : bad30 > 0 ? "warn" : "info";
+        // One late clock-in in a month is a note; two is a pattern worth a look.
+        var sevA = (w30.late >= 4 || lateShare30 >= 0.25 || w30.no_punch >= 2) ? "critical" : (bad30 >= 2 || w30.no_punch >= 1) ? "warn" : "info";
         warnings.push({ key: "late", sev: sevA, icon: "⏰", title: "Late clock-ins (more than " + rules.late_after_min + " min)",
           stat: w30.late, unit: "in 30 days",
           detail: w30.late + " late in the last 30 days · " + w60.late + " in 60 · " + w90.late + " in 90" +
@@ -308,7 +319,31 @@ var CSS = "\n" +
 function StyleTag() { return <style dangerouslySetInnerHTML={{ __html: CSS }} />; }
 
 // ─── board ────────────────────────────────────────────────────────────────────
-export default function EmployeeBreakdown({ period, scorecard, storeFilter, openName, onClose, drawerOnly }) {
+// A month a few days old ranks people on a handful of tickets and calls. Say so,
+// and offer the last full month, rather than letting a week read as a verdict.
+function EarlyMonth({ bd, period, onPeriod, compact }) {
+  if (!bd || !bd.is_current) return null;
+  var day = +bd.today.slice(8, 10);
+  if (day > 10) return null;
+  var last = prevPeriod(period, 1);
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: compact ? "10px 12px" : "12px 16px", borderRadius: 12, marginBottom: compact ? 12 : 14,
+      background: tint("var(--cyan)", 9), border: "1px solid " + tint("var(--cyan)", 35) }}>
+      <span style={{ fontSize: 18 }}>🗓️</span>
+      <div style={{ flex: 1, minWidth: 220, fontSize: 12.5, color: "var(--text-body)", lineHeight: 1.45 }}>
+        <b style={{ color: "var(--text-primary)" }}>{monthName(period).split(" ")[0]} is {day} day{day > 1 ? "s" : ""} old.</b> Scores and ranks are built on a few days of work and will move a lot. Warnings (notes, attendance, close-outs) look back 30–90 days, so they are already reliable.
+      </div>
+      {onPeriod && (
+        <button className="eb-btn" onClick={function () { onPeriod(last); }}
+          style={{ padding: "8px 14px", borderRadius: 10, border: "none", cursor: "pointer", fontWeight: 800, fontSize: 12, background: "var(--cyan)", color: "#04121a", whiteSpace: "nowrap" }}>
+          See {monthName(last)} →
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function EmployeeBreakdown({ period, scorecard, storeFilter, openName, onClose, drawerOnly, onPeriod }) {
   var st = useBreakdown(period, scorecard);
   var [open, setOpen] = useState(openName || null);
   var [filter, setFilter] = useState("all");
@@ -327,7 +362,7 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
     return (
       <>
         <StyleTag />
-        <Drawer name={open} model={model} loading={st.loading} error={st.error} list={model ? model.people : []} onNav={setOpen} onClose={close} period={period} reload={st.reload} />
+        <Drawer name={open} model={model} loading={st.loading} error={st.error} list={model ? model.people : []} onNav={setOpen} onClose={close} period={period} reload={st.reload} onPeriod={onPeriod} />
       </>
     );
   }
@@ -365,6 +400,7 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
         )}
       </div>
 
+      {model && <EarlyMonth bd={model.bd} period={period} onPeriod={onPeriod} />}
       {model && <Notices bd={model.bd} />}
 
       {st.error && !model && <ErrorBox text={st.error} onRetry={st.reload} />}
@@ -381,7 +417,7 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
         </div>
       )}
 
-      {open && <Drawer name={open} model={model} loading={st.loading} error={st.error} list={shown.length ? shown : list} onNav={setOpen} onClose={close} period={period} reload={st.reload} />}
+      {open && <Drawer name={open} model={model} loading={st.loading} error={st.error} list={shown.length ? shown : list} onNav={setOpen} onClose={close} period={period} reload={st.reload} onPeriod={onPeriod} />}
     </div>
   );
 }
@@ -490,7 +526,7 @@ function PersonCard({ p, i, onOpen }) {
 }
 
 // ─── drawer ───────────────────────────────────────────────────────────────────
-function Drawer({ name, model, loading, error, list, onNav, onClose, period, reload }) {
+function Drawer({ name, model, loading, error, list, onNav, onClose, period, reload, onPeriod }) {
   var panelRef = useRef(null);
   var closeRef = useRef(null);
   var p = model ? model.people.find(function (x) { return x.name === name; }) : null;
@@ -533,6 +569,7 @@ function Drawer({ name, model, loading, error, list, onNav, onClose, period, rel
           {error && !model && <ErrorBox text={error} onRetry={reload} />}
           {loading && !model && <DrawerSkeleton />}
           {model && !p && <div style={{ color: "var(--text-secondary)", padding: 30 }}>{name} is not on the active roster.</div>}
+          {model && p && <EarlyMonth bd={model.bd} period={period} onPeriod={onPeriod} compact />}
           {model && p && <PersonDetail key={p.name} p={p} model={model} period={period} reload={reload} />}
         </div>
       </div>
@@ -900,7 +937,7 @@ function Attendance({ p, bd }) {
           {bd.rules.attendance_windows.map(function (d) {
             var on = d === win;
             return <button key={d} role="tab" aria-selected={on} className="eb-btn eb-chip" onClick={function () { setWin(d); }}
-              style={{ padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "var(--text-secondary)" }}>{d} days</button>;
+              style={{ whiteSpace: "nowrap", padding: "6px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "var(--text-secondary)" }}>{d} days</button>;
           })}
         </div>
       ) : null}>
