@@ -671,7 +671,7 @@ function PersonDetail({ p, model, period, reload }) {
             foot={raw.reviews.d90 + " in 90 days · " + raw.reviews.all_time + " all time"}
             note={bd.reviews_error ? "Could not be read" : "Google reviews that name them (1★ excluded)"} />
           <Stat label="Hours scheduled" value={raw.hours.month} fmt={function (v) { return (Math.round(v * 10) / 10).toLocaleString(); }}
-            foot={raw.gp.tickets + " tickets credited · " + money(raw.gp.month) + " profit"} note="WhenIWork schedule, this month to date" />
+            foot={raw.gp.tickets + " tickets credited · " + money(raw.gp.month) + " profit"} note={"WhenIWork schedule, " + (bd.is_current ? "this month to date" : monthName(period))} />
         </div>
         {raw.reviews.recent.length > 0 && (
           <div style={{ marginTop: 10, padding: "12px 14px", borderRadius: 12, background: "var(--bg-card)", border: "1px solid var(--border-light)" }}>
