@@ -1765,6 +1765,12 @@ edit and on making Attendance admin-only.
     Month's Expenses"**, which carries payroll forward — November had briefly held October's payroll to the cent. **August's
     P&L payroll equals July's to the cent at all three stores**, the same artifact; re-apply August's PDF. Estimate banner now
     names the last payroll's end date and today's row reads "still open" (`38a65eb`).
+  • **Copy Last Month's Expenses no longer carries payroll** (`f69550e`, payroll, Eric: *"yes make copy bring payroll over
+    as $0"*). `payroll` and `corporate_overhead` come in as $0 — overhead is the payroll's corporate share (728.70 in
+    four-paycheck months, 910.88 in five), so it goes with it. A payroll **already applied** to the target month is kept,
+    not erased by a later copy. Verified on production against a throwaway month 2099-01 (copy → $0; fake payroll applied
+    → survives a second copy; month cleared). ⚠ **Area manager expenses (Amex) still carry forward** — November's
+    120 / 105 / 84.04 are September's hand-edited figures copied twice; not changed.
   • Calendar-month labor will **not** equal the P&L month: a pay period (~23rd–22nd) straddles two months. The pay
     period table is where the two reconcile; the screen says so.
 
