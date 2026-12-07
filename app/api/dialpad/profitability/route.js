@@ -89,8 +89,22 @@ export async function POST(request) {
     var toPeriod = body.to_period;
     if (!fromPeriod || !toPeriod) return json({ success: false, error: "from_period and to_period required" });
 
-    var { data: source } = await supabase.from("profitability").select("*").eq("period", fromPeriod);
+    var { data: source, error: srcErr } = await supabase.from("profitability").select("*").eq("period", fromPeriod);
+    if (srcErr) return json({ success: false, error: "profitability (" + fromPeriod + "): " + srcErr.message }, 500);
     if (!source || source.length === 0) return json({ success: false, error: "No data for " + fromPeriod });
+
+    // Payroll does NOT carry forward (Eric, 2026-12-06). Copying it made last
+    // month's payroll look like an applied one -- November briefly held October's
+    // to the cent, and August still holds July's. corporate_overhead goes with it:
+    // it is the payroll's corporate share (Matt's 2/5 split three ways), which is
+    // why it reads 728.70 in four-paycheck months and 910.88 in five. Both come in
+    // only from Import Payroll PDF -> Apply. A payroll ALREADY applied to the
+    // target month is kept: copying expenses afterwards must not erase it.
+    var PAYROLL_FIELDS = ["payroll", "corporate_overhead"];
+    var { data: target, error: tgtErr } = await supabase.from("profitability").select("store, payroll, corporate_overhead").eq("period", toPeriod);
+    if (tgtErr) return json({ success: false, error: "profitability (" + toPeriod + "): " + tgtErr.message }, 500);
+    var keepPayroll = {};
+    (target || []).forEach(function(t) { keepPayroll[t.store] = t; });
 
     var copies = source.map(function(r) {
       var copy = {};
@@ -103,6 +117,8 @@ export async function POST(request) {
       OTHER_INCOME_FIELDS.forEach(function(f) { copy[f] = 0; });
       // Same for controllables — last month's shrinkage is not this month's.
       CONTROLLABLE_FIELDS.forEach(function(f) { copy[f] = 0; });
+      var kept = keepPayroll[r.store];
+      PAYROLL_FIELDS.forEach(function(f) { copy[f] = kept ? (Number(kept[f]) || 0) : 0; });
       copy.hours_worked = 0;
       copy.notes = "";
       return copy;

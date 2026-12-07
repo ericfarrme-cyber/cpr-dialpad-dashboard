@@ -184,13 +184,13 @@ export default function ProfitabilityTab() {
     var prevMonth = new Date(parseInt(period.split("-")[0]), parseInt(period.split("-")[1]) - 2, 1);
     var prevPeriod = prevMonth.getFullYear() + "-" + String(prevMonth.getMonth() + 1).padStart(2, "0");
     var prevLabel = prevMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-    if (!confirm("Copy expenses from " + prevLabel + "?\n\nRevenue fields will be zeroed — only fixed expenses carry forward.")) return;
+    if (!confirm("Copy expenses from " + prevLabel + "?\n\nRevenue fields will be zeroed — only fixed expenses carry forward.\nPayroll and corporate overhead are NOT copied: use Import Payroll PDF → Apply for this month's payroll. A payroll already applied to this month is kept.")) return;
     var res = await fetch("/api/dialpad/profitability", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "copy_forward", from_period: prevPeriod, to_period: period }),
     });
     var json = await res.json();
-    if (json.success) { setMsg({ type: "success", text: "Copied from " + prevLabel }); loadData(); }
+    if (json.success) { setMsg({ type: "success", text: "Copied from " + prevLabel + " — payroll not copied; import this month's payroll PDF." }); loadData(); }
     else setMsg({ type: "error", text: json.error || "Nothing to copy" });
   };
 
