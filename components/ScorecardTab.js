@@ -279,10 +279,10 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
 
       {/* ═══ FULL BREAKDOWN (admin) ═══ */}
       {view === "breakdown" && isAdmin && (
-        <EmployeeBreakdown period={selectedPeriod} scorecard={data} storeFilter={storeFilter} />
+        <EmployeeBreakdown period={selectedPeriod} scorecard={data} storeFilter={storeFilter} onPeriod={setSelectedPeriod} />
       )}
       {breakdownFor && isAdmin && (
-        <EmployeeBreakdown drawerOnly period={selectedPeriod} scorecard={data} storeFilter={storeFilter} openName={breakdownFor} onClose={function() { setBreakdownFor(null); }} />
+        <EmployeeBreakdown drawerOnly period={selectedPeriod} scorecard={data} storeFilter={storeFilter} openName={breakdownFor} onClose={function() { setBreakdownFor(null); }} onPeriod={setSelectedPeriod} />
       )}
 
       {/* ═══ SCORES VIEW ═══ */}
