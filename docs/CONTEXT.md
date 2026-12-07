@@ -1853,6 +1853,15 @@ gates it; attendance has been admin-only since 12-05).
 ---
 
 ## 8. Recent changes log
+- **2026-12-07 (later)** — **CPR corporate data-compliance notice** (Joshua Baham, Assurant, 12-07): the Operations
+  Manual will say customer and confidential data may not be forwarded, exported or entered into any system or tool outside
+  Assurant-approved systems (RepairQ, Creatio, Microsoft 365), **including AI tools**; CPR business must use the
+  CPR-issued email. Measured what that touches here: `ticket_grades` 6,998 rows with customer name / 6,067 with phone,
+  `appointments` 1,419 with name + phone, `audit_results` 12,058 with name, phone and transcript excerpt,
+  `call_records` 46,599 caller numbers; the ticket grader sends name, phones and notes to the AI
+  (`tickets/route.js:754-773`) and call audits send Dialpad transcripts. **Eric: no changes for now — view only.**
+  Consequence already applied: videos/summaries for Matt are no longer sent from Eric's personal Gmail; Eric sends them
+  from his CPR email. Walkthrough video of the Dec 5–7 updates made for Matt (customer name on a review quote masked).
 - **2026-12-07** — **Full employee breakdown** (§ 10bq): Store Scorecard is now Employee Breakdown, with a team board
   and a per-person slide-over — four ranked ratings with 3-month history, GP per hour, calls, named reviews, attendance
   30/60/90, and warnings for weak ticket notes, late clock-ins and solo closes with no cash close-out. Every number was
