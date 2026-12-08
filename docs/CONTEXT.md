@@ -1800,6 +1800,26 @@ gates it; attendance has been admin-only since 12-05).
   • A month under 10 days old shows a notice and a one-click jump to the last full month — the warnings look back
     30–90 days and are reliable early; ranks are not.
 
+10br. **Matt's "Dashboard bugfixes and adjustments" (2026-12-08) — SHIPPED** (`507855a`).
+  • **"Tickets with no notes" is now present-or-absent, not the notes grade.** Matt: *"this flagging system should
+    only flag in the absence of any post-repair notes ... Note grading should remain in the ticket auditing
+    section."* His example, #16849861, has two notes in RepairQ — but its `raw_notes` is **"(not found on page)"**:
+    the grader never captured the Notes section, so the AI scored an empty section 20. **75 of 1,083 tickets in the
+    last 60 days are capture failures** (bursts mid-October and Nov 15–21), and they were **75 of the 214 "under 40"
+    flags**. `noteState()` in the route reads the captured section: "[Name - date]" entries by a person = notes;
+    RepairQ's "Add the first note to this ticket" or system-only entries (website lead, Assurant JIT claim) = none;
+    "(not found on page)" = unread, **counted for nobody**, listed with a copy button for the extension's Re-grade
+    Ticket List. 9 unit cases. Last 60 days with no notes at all: **Andrew 28 · Alec 12 · Samuel 7 · Duncan 1 (was
+    20) · Aerick/Alyssa/Slade/Luke 1**. ⚠ The AI's `notes_outcome_documented` was not used: it marks "Repair complete
+    no issues found, called alt # for pickup" as undocumented.
+  • **Employee records + progressive discipline.** Position, hired-as, promoted-on, start date, gross pay (hourly or
+    salary), per person in the slide-over and as a **Team records** table on the board; a discipline log (coaching →
+    verbal → written → final) with a ladder lit to the highest step in 12 months, labelled work in progress.
+    **New tables `employee_records` + `employee_discipline`, RLS on, no policies, admin route only — NOT roster
+    columns, because `roster?action=list` returns every roster column to anyone.** Pay is blurred until clicked and
+    never sent to the AI; neither is discipline. ⚠ **Needs `sql/migration_employee_records.sql` pasted** (replaces the
+    never-run roster start-date migration — that is why Matt saw no start-date box); until then both sections say so.
+
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
 12. **Console demand analytics.** Keyword/device extraction from call transcripts ("how many PS5 opportunity calls in Indy this month?") surfaced on the Advanced Repair tab → answers whether the constraint is call volume (marketing) vs conversion (pricing/turnaround/phone skills).

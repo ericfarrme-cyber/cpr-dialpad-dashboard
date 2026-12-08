@@ -412,7 +412,7 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
       </div>
 
       {model && <EarlyMonth bd={model.bd} period={period} onPeriod={onPeriod} />}
-      {model && <Notices bd={model.bd} />}
+      {model && <Notices bd={model.bd} hideRecords={view === "records"} />}
 
       {st.error && !model && <ErrorBox text={st.error} onRetry={st.reload} />}
       {st.loading && !model && <BoardSkeleton />}
@@ -435,13 +435,13 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
   );
 }
 
-function Notices({ bd }) {
+function Notices({ bd, hideRecords }) {
   var [copied, setCopied] = useState(false);
   var items = [];
   if (bd.attendance_error) items.push({ c: "var(--red)", t: "Attendance could not be read from WhenIWork: " + bd.attendance_error + ". Late clock-ins are missing from every card until it can." });
   if (bd.reviews_error) items.push({ c: "var(--red)", t: "Named reviews could not be read: " + bd.reviews_error + "." });
   if (bd.closeouts_unavailable) items.push({ c: "var(--orange)", t: bd.closeouts_unavailable });
-  if (bd.records_unavailable) items.push({ c: "var(--cyan)", t: bd.records_unavailable });
+  if (bd.records_unavailable && !hideRecords) items.push({ c: "var(--cyan)", t: bd.records_unavailable });
   // Tickets whose Notes section the grader failed to capture: nobody is flagged for
   // them, and a re-grade in the extension (Re-grade Ticket List) reads them again.
   var unread = [];
@@ -1067,7 +1067,6 @@ function WarningCard({ w, p, bd, defaultOpen }) {
                 </div>
                 <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
                   All {raw.notes.tickets.length} listed. This only asks whether the ticket has any notes at all; how good they are is graded on Ticket Compliance.
-                  {raw.notes.unread ? " " + raw.notes.unread + " of " + p.name.split(" ")[0] + "'s tickets couldn't be read by the grader and aren't counted either way." : ""}
                 </div>
               </div>
             )}
