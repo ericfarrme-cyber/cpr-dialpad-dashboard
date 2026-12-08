@@ -13,13 +13,23 @@
 //   scheduled hours         employee_shifts (WhenIWork, synced nightly)
 //   attendance              WhenIWork live, lib/attendance.js (the Attendance tab)
 //   named reviews           creditRowsFor in lib/review-bonus.js (My Reviews / queue)
-//   ticket notes            ticket_grades.notes_score, Sale tickets excluded
+//   ticket notes            ticket_grades.raw_notes -- PRESENT or ABSENT, not the grade
+//                           (noteState below), Sale tickets excluded
 //   solo closes             last shift to end at a store that day, vs cash_closeouts
+//   employee record         employee_records (position, promotion, start date, pay)
+//   disciplinary marks      employee_discipline
 // Scores, ranks and calls come from /api/dialpad/scorecard in the browser, which
 // is the scorecard itself -- a second copy here would be a second rule.
 //
+// employee_records and employee_discipline are new tables read from an existing
+// screen: a missing table degrades (isMissingTable) and says which migration to
+// run; every other error stays loud. Pay and discipline are never sent to the AI.
+//
 // GET  ?period=YYYY-MM
-// POST { action: "set_start_date", name, start_date: "YYYY-MM-DD" | null }
+// POST { action: "set_record", name, record: {position, original_position, promoted_on,
+//        start_date, pay_type, pay_rate, notes} }
+// POST { action: "add_mark", name, mark: {mark_date, level, reason, note} }
+// POST { action: "remove_mark", id }
 // POST { action: "overview", name, period, facts }   -> AI write-up of facts
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
@@ -35,13 +45,39 @@ import { loadCreditDecisions } from "@/lib/review-decisions";
 export const dynamic = "force-dynamic";
 
 var STORES = ["fishers", "bloomington", "indianapolis"];
-var NOTES_BELOW = 40;          // Matt: "less than 40 on audit score for tickets"
 var NOTES_WINDOW = 60;         // days
 var ATTENDANCE_WINDOWS = [30, 60, 90];
 // Close-outs began 2026-12-02; that first night nobody had been shown the page,
 // so a "missed" close-out is only counted from the 3rd.
 var CLOSEOUT_COUNT_FROM = "2026-12-03";
-var START_DATE_MIGRATION = "sql/migration_roster_start_date.sql";
+var RECORDS_MIGRATION = "sql/migration_employee_records.sql";
+var MARK_LEVELS = ["coaching", "verbal", "written", "final"];
+
+// NOTES: PRESENT OR ABSENT (Matt, 2026-12-08: "this flagging system should only
+// flag in the absence of any post-repair notes on a ticket ... Note grading should
+// remain in the ticket auditing section"). The first cut flagged notes_score < 40,
+// i.e. thin notes; Duncan's 20 flagged tickets held 1 with no notes at all.
+// Read from the scraped Notes section itself, not from the AI's grade:
+//   "[Name - 03 Dec 2026 3:10 pm] text" entries by a person  -> notes
+//   RepairQ's empty state "Add the first note to this ticket" -> none
+//   only system entries (website lead, Assurant JIT claim)   -> none
+//   "(not found on page)" / blank                            -> unread: the grader
+//     failed to capture the section (75 of 1,083 tickets in Oct-Dec, in bursts), so
+//     we cannot say -- never counted against anyone, listed for a re-grade instead.
+var SYSTEM_AUTHOR = /outliant|ignite|assurant|servicenetwork|\bapi\b/i;
+var SYSTEM_TEXT = /just in time claim[\s\S]*?purchase order\.?|just in time claim|lead from site/ig;
+function noteState(raw) {
+  var s = String(raw || "").trim();
+  if (!s || /not found on page/i.test(s)) return "unread";
+  var heads = [], re = /\[([^\]]+?)\s+-\s+\d{1,2} [A-Za-z]{3} \d{4}[^\]]*\]/g, m;
+  while ((m = re.exec(s))) heads.push(m[1].trim());
+  if (heads.some(function (n) { return !SYSTEM_AUTHOR.test(n); })) return "notes";
+  if (heads.length || /add the first note/i.test(s)) return "none";
+  // Older captures with no "[Name - date]" headers: real words left after the
+  // boilerplate is removed count as notes.
+  var rest = s.replace(SYSTEM_TEXT, "").replace(/totals[\s\S]*$/i, "").replace(/[^A-Za-z]/g, "");
+  return rest.length >= 15 ? "notes" : "none";
+}
 
 function json(d, s) { return NextResponse.json(d, { status: s || 200 }); }
 function addDays(ymd, n) {
@@ -58,11 +94,6 @@ function clip(s, n) {
 function monthEnd(ym) {
   var p = ym.split("-"); var d = new Date(Date.UTC(+p[0], +p[1], 0));
   return d.toISOString().slice(0, 10);
-}
-function isMissingColumn(err) {
-  if (!err) return false;
-  var c = String(err.code || ""), m = String(err.message || "").toLowerCase();
-  return c === "42703" || c === "PGRST204" || (m.indexOf("column") >= 0 && (m.indexOf("does not exist") >= 0 || m.indexOf("could not find") >= 0));
 }
 
 async function fetchAll(build, orderCol) {
@@ -94,12 +125,25 @@ export async function GET(request) {
   var rateEnd = mEnd < yesterday ? mEnd : yesterday;
 
   try {
-    // ── roster (select * so start_date is read when the migration has run) ──
     var ro = await supabase.from("employee_roster").select("*").eq("active", true).order("name");
     if (ro.error) throw new Error("employee_roster: " + ro.error.message);
     var roster = ro.data || [];
-    var startDateSupported = roster.length ? Object.prototype.hasOwnProperty.call(roster[0], "start_date") : false;
     var map = buildResolver(roster).map;
+
+    // ── employee records + disciplinary marks (new tables: a missing one degrades) ──
+    var recordsUnavailable = null, recBy = {}, marksBy = {};
+    var rec = await supabase.from("employee_records").select("*");
+    if (rec.error) {
+      if (!isMissingTable(rec.error)) throw new Error("employee_records: " + rec.error.message);
+      recordsUnavailable = "Run " + RECORDS_MIGRATION + " in Supabase to turn on employee records and disciplinary marks.";
+    } else {
+      (rec.data || []).forEach(function (r) { recBy[r.employee] = r; });
+      var mk = await supabase.from("employee_discipline").select("*").order("mark_date", { ascending: false }).order("id", { ascending: false });
+      if (mk.error) {
+        if (!isMissingTable(mk.error)) throw new Error("employee_discipline: " + mk.error.message);
+        recordsUnavailable = "Run " + RECORDS_MIGRATION + " in Supabase to turn on disciplinary marks.";
+      } else (mk.data || []).forEach(function (m) { (marksBy[m.employee] = marksBy[m.employee] || []).push(m); });
+    }
     function who(raw) {
       if (!raw || isSystemActor(raw)) return null;
       return resolveNamePersonish(String(raw).trim(), map) || null;
@@ -108,11 +152,13 @@ export async function GET(request) {
     roster.forEach(function (r) {
       people[r.name] = {
         name: r.name, store: r.store, role: r.role || "", bonus_eligible: r.bonus_eligible !== false,
-        start_date: startDateSupported ? (r.start_date || null) : null,
+        record: recBy[r.name] || null,
+        start_date: recBy[r.name] ? (recBy[r.name].start_date || null) : null,
+        marks: marksBy[r.name] || [],
         accessories: { sales: 0, gp: 0, units: 0 },
         gp: { month: 0, tickets: 0, rate_window_gp: 0 },
         hours: { month: 0, rate_window: 0 },
-        notes: { below: 0, graded: 0, tickets: [] },
+        notes: { none: 0, unread: 0, with_notes: 0, total: 0, tickets: [], unread_tickets: [] },
         attendance: null,
         closes: { solo: 0, missed: [] },
         reviews: { month: 0, d90: 0, all_time: 0, recent: [] },
@@ -162,23 +208,27 @@ export async function GET(request) {
     // ── ticket notes, last 60 days, Sale tickets excluded ──
     var notesFrom = addDays(today, -(NOTES_WINDOW - 1));
     var nt = await fetchAll(function () {
-      return supabase.from("ticket_grades").select("id, ticket_number, ticket_type, employee_added, employee_repaired, notes_score, device, date_closed, store")
-        .gte("date_closed", notesFrom).lt("date_closed", addDays(today, 1)).not("notes_score", "is", null);
+      return supabase.from("ticket_grades").select("id, ticket_number, ticket_type, employee_added, employee_repaired, raw_notes, device, date_closed, store")
+        .gte("date_closed", notesFrom).lt("date_closed", addDays(today, 1));
     });
     nt.forEach(function (t) {
       if (t.ticket_type === "Sale") return;
       var repaired = String(t.employee_repaired || "").trim();
       var raw = repaired && !isSystemActor(repaired) ? repaired : t.employee_added;
       var p = P(who(raw)); if (!p) return;
-      p.notes.graded++;
-      if (Number(t.notes_score) < NOTES_BELOW) {
-        p.notes.below++;
-        p.notes.tickets.push({ ticket_number: t.ticket_number, date: String(t.date_closed).slice(0, 10), score: Number(t.notes_score), device: t.device || "", store: t.store });
-      }
+      var st = noteState(t.raw_notes);
+      var row = { ticket_number: t.ticket_number, date: String(t.date_closed).slice(0, 10), device: t.device || "", store: t.store };
+      p.notes.total++;
+      if (st === "notes") p.notes.with_notes++;
+      else if (st === "none") { p.notes.none++; p.notes.tickets.push(row); }
+      else { p.notes.unread++; p.notes.unread_tickets.push(row); }
     });
     Object.keys(people).forEach(function (k) {
-      people[k].notes.tickets.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
-      people[k].notes.tickets = people[k].notes.tickets.slice(0, 15);
+      ["tickets", "unread_tickets"].forEach(function (f) {
+        people[k].notes[f].sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+      });
+      // Every ticket travels (60 days is a few dozen at most): a truncated list is
+      // how a panel comes to read as complete when it is not.
     });
 
     // ── solo closes with no cash close-out ──
@@ -305,10 +355,10 @@ export async function GET(request) {
     return json({
       success: true, period: period, today: today, is_current: isCurrent,
       generated_at: now.toISOString(),
-      rules: { notes_below: NOTES_BELOW, notes_window_days: NOTES_WINDOW, late_after_min: LATE_AFTER_MIN, attendance_windows: ATTENDANCE_WINDOWS, closeouts_counted_from: CLOSEOUT_COUNT_FROM },
+      rules: { notes_window_days: NOTES_WINDOW, late_after_min: LATE_AFTER_MIN, attendance_windows: ATTENDANCE_WINDOWS, closeouts_counted_from: CLOSEOUT_COUNT_FROM, mark_levels: MARK_LEVELS },
       gp_rate_window: { from: mStart, to: rateEnd < mStart ? null : rateEnd },
       accessories_imported_at: accImportedAt, accessories_unresolved_rows: accUnresolved,
-      start_date_supported: startDateSupported, start_date_migration: startDateSupported ? null : START_DATE_MIGRATION,
+      records_unavailable: recordsUnavailable,
       attendance_error: attendanceError, reviews_error: reviewsError, closeouts_unavailable: closeoutsUnavailable,
       people: out,
     });
@@ -324,18 +374,73 @@ export async function POST(request) {
   var body;
   try { body = await request.json(); } catch (e) { return json({ success: false, error: "JSON body required" }, 400); }
 
-  if (body.action === "set_start_date") {
-    var name = String(body.name || "").trim();
-    var sd = body.start_date == null || body.start_date === "" ? null : String(body.start_date);
-    if (!name) return json({ success: false, error: "name is required" }, 400);
-    if (sd !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(sd) || sd > localDay(new Date()))) return json({ success: false, error: "Start date must be a real day, not in the future." }, 400);
-    var up = await supabase.from("employee_roster").update({ start_date: sd }).eq("name", name).eq("active", true).select("name, start_date");
-    if (up.error) {
-      if (isMissingColumn(up.error)) return json({ success: false, error: "Run " + START_DATE_MIGRATION + " in Supabase first." }, 503);
-      return json({ success: false, error: up.error.message }, 500);
+  var who = g.result.name || g.result.email || "admin";
+  var today = localDay(new Date());
+  function day(v, label, required) {
+    if (v == null || v === "") { if (required) throw new Error(label + " is required."); return null; }
+    var s = String(v);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(new Date(s + "T12:00:00Z"))) throw new Error(label + " must be a date.");
+    if (s > today) throw new Error(label + " can't be in the future.");
+    return s;
+  }
+  function text(v, max) { var s = v == null ? "" : String(v).trim(); return s ? s.slice(0, max || 200) : null; }
+  async function onRoster(name) {
+    var r = await supabase.from("employee_roster").select("name").eq("name", name).eq("active", true).limit(1);
+    if (r.error) throw new Error("employee_roster: " + r.error.message);
+    return !!(r.data && r.data.length);
+  }
+  function missing(err) { return json({ success: false, error: "Run " + RECORDS_MIGRATION + " in Supabase first." }, 503); }
+
+  try {
+    if (body.action === "set_record") {
+      var name = String(body.name || "").trim();
+      if (!name || !(await onRoster(name))) return json({ success: false, error: "No active roster row named " + name }, 404);
+      var r = body.record || {};
+      var payType = r.pay_type ? String(r.pay_type) : null;
+      if (payType && payType !== "hourly" && payType !== "salary") return json({ success: false, error: "Pay type must be hourly or salary." }, 400);
+      var rate = r.pay_rate == null || r.pay_rate === "" ? null : Number(String(r.pay_rate).replace(/[$,\s]/g, ""));
+      if (rate != null && !(rate >= 0 && isFinite(rate))) return json({ success: false, error: "Pay must be a number." }, 400);
+      if (rate != null && !payType) return json({ success: false, error: "Say whether the pay is hourly or salary." }, 400);
+      var row = {
+        employee: name,
+        position: text(r.position, 80), original_position: text(r.original_position, 80),
+        promoted_on: day(r.promoted_on, "Promotion date"), start_date: day(r.start_date, "Start date"),
+        pay_type: rate == null ? null : payType, pay_rate: rate == null ? null : Math.round(rate * 100) / 100,
+        notes: text(r.notes, 1000), updated_by: who, updated_at: new Date().toISOString(),
+      };
+      if (row.promoted_on && row.start_date && row.promoted_on < row.start_date) return json({ success: false, error: "Promotion date is before the start date." }, 400);
+      var up = await supabase.from("employee_records").upsert(row, { onConflict: "employee" }).select("*").single();
+      if (up.error) { if (isMissingTable(up.error)) return missing(); throw new Error(up.error.message); }
+      return json({ success: true, record: up.data });
     }
-    if (!up.data || !up.data.length) return json({ success: false, error: "No active roster row named " + name }, 404);
-    return json({ success: true, person: up.data[0] });
+
+    if (body.action === "add_mark") {
+      var mname = String(body.name || "").trim();
+      if (!mname || !(await onRoster(mname))) return json({ success: false, error: "No active roster row named " + mname }, 404);
+      var m = body.mark || {};
+      if (MARK_LEVELS.indexOf(m.level) < 0) return json({ success: false, error: "Pick a level: coaching, verbal, written or final." }, 400);
+      var reason = text(m.reason, 160);
+      if (!reason) return json({ success: false, error: "Say what it was for — the reason is the record." }, 400);
+      var ins = await supabase.from("employee_discipline").insert({
+        employee: mname, mark_date: day(m.mark_date, "Date", true), level: m.level,
+        reason: reason, note: text(m.note, 2000), recorded_by: who,
+      }).select("*").single();
+      if (ins.error) { if (isMissingTable(ins.error)) return missing(); throw new Error(ins.error.message); }
+      return json({ success: true, mark: ins.data });
+    }
+
+    if (body.action === "remove_mark") {
+      var id = parseInt(body.id, 10);
+      if (!(id > 0)) return json({ success: false, error: "id is required" }, 400);
+      var del = await supabase.from("employee_discipline").delete().eq("id", id).select("id");
+      if (del.error) { if (isMissingTable(del.error)) return missing(); throw new Error(del.error.message); }
+      if (!del.data || !del.data.length) return json({ success: false, error: "That mark is already gone." }, 404);
+      return json({ success: true });
+    }
+  } catch (e) {
+    var bad = /required|must be|can't be/.test(e.message);
+    if (!bad) console.error("[employee-breakdown] POST", e.message);
+    return json({ success: false, error: e.message }, bad ? 400 : 500);
   }
 
   if (body.action === "overview") {

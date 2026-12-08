@@ -128,15 +128,17 @@ function buildModel(bd, scs, periods) {
 
     var warnings = [], positives = [];
     // 1. Ticket notes
+    // Present or absent, not how good (Matt, 2026-12-08). Tickets whose notes the
+    // grader could not read are never counted against anyone.
     var n = p.notes;
-    if (n.below > 0) {
-      var share = n.graded ? n.below / n.graded : 0;
-      // A share, not a raw count: everyone writes a weak note now and then, and a
-      // board where all eight are flagged stops being read.
-      var sev = n.below >= 10 && share >= 0.3 ? "critical" : (n.below >= 3 && share >= 0.15) ? "warn" : "info";
-      warnings.push({ key: "notes", sev: sev, icon: "📝", title: "Tickets with no post-test notes",
-        stat: n.below, unit: n.below === 1 ? "ticket" : "tickets",
-        detail: n.below + " of " + n.graded + " repair tickets in the last " + rules.notes_window_days + " days scored under " + rules.notes_below + " on notes (" + Math.round(share * 100) + "%)." });
+    var judged = n.with_notes + n.none;
+    if (n.none > 0) {
+      var share = judged ? n.none / judged : 0;
+      var sev = n.none >= 10 && share >= 0.15 ? "critical" : n.none >= 3 ? "warn" : "info";
+      warnings.push({ key: "notes", sev: sev, icon: "📝", title: "Tickets with no notes",
+        stat: n.none, unit: n.none === 1 ? "ticket" : "tickets",
+        detail: n.none + " of " + judged + " repair tickets in the last " + rules.notes_window_days + " days have no notes on them at all (" + Math.round(share * 100) + "%)." +
+          (n.unread ? " " + n.unread + " more couldn't be read by the grader and aren't counted." : "") });
     }
     // 2. Attendance
     var a = p.attendance;
@@ -347,6 +349,7 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
   var st = useBreakdown(period, scorecard);
   var [open, setOpen] = useState(openName || null);
   var [filter, setFilter] = useState("all");
+  var [view, setView] = useState("cards");
   useEffect(function () { if (openName) setOpen(openName); }, [openName]);
 
   var model = st.model;
@@ -380,7 +383,14 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
           <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>Everyone on the roster, the biggest warnings first. Click a person for the full breakdown.</div>
         </div>
         {model && (
-          <div role="tablist" aria-label="Filter people" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <div role="tablist" aria-label="View" style={{ display: "flex", background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 999, padding: 3 }}>
+            {[{ id: "cards", label: "Warnings" }, { id: "records", label: "Team records" }].map(function (v) {
+              var on = view === v.id;
+              return <button key={v.id} role="tab" aria-selected={on} className="eb-btn eb-chip" onClick={function () { setView(v.id); }} style={{ padding: "7px 14px", borderRadius: 999, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 800, background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "var(--text-secondary)" }}>{v.label}</button>;
+            })}
+          </div>
+          {view === "cards" && <div role="tablist" aria-label="Filter people" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {[
               { id: "all", label: "Everyone", n: list.length, color: "var(--text-primary)" },
               { id: "attention", label: "Needs a look", n: counts.critical + counts.warn, color: counts.critical ? "var(--red)" : "var(--orange)" },
@@ -396,6 +406,7 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
                 </button>
               );
             })}
+          </div>}
           </div>
         )}
       </div>
@@ -406,7 +417,9 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
       {st.error && !model && <ErrorBox text={st.error} onRetry={st.reload} />}
       {st.loading && !model && <BoardSkeleton />}
 
-      {model && (
+      {model && view === "records" && <TeamRecords model={model} list={list} onOpen={setOpen} />}
+
+      {model && view === "cards" && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 14, opacity: st.loading ? 0.6 : 1, transition: "opacity .3s" }}>
           {shown.map(function (p, i) { return <PersonCard key={p.name} p={p} i={i} onOpen={function () { setOpen(p.name); }} />; })}
           {!shown.length && (
@@ -417,20 +430,38 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
         </div>
       )}
 
-      {open && <Drawer name={open} model={model} loading={st.loading} error={st.error} list={shown.length ? shown : list} onNav={setOpen} onClose={close} period={period} reload={st.reload} onPeriod={onPeriod} />}
+      {open && <Drawer name={open} model={model} loading={st.loading} error={st.error} list={view === "records" ? list : (shown.length ? shown : list)} onNav={setOpen} onClose={close} period={period} reload={st.reload} onPeriod={onPeriod} />}
     </div>
   );
 }
 
 function Notices({ bd }) {
+  var [copied, setCopied] = useState(false);
   var items = [];
   if (bd.attendance_error) items.push({ c: "var(--red)", t: "Attendance could not be read from WhenIWork: " + bd.attendance_error + ". Late clock-ins are missing from every card until it can." });
   if (bd.reviews_error) items.push({ c: "var(--red)", t: "Named reviews could not be read: " + bd.reviews_error + "." });
   if (bd.closeouts_unavailable) items.push({ c: "var(--orange)", t: bd.closeouts_unavailable });
+  if (bd.records_unavailable) items.push({ c: "var(--cyan)", t: bd.records_unavailable });
+  // Tickets whose Notes section the grader failed to capture: nobody is flagged for
+  // them, and a re-grade in the extension (Re-grade Ticket List) reads them again.
+  var unread = [];
+  bd.people.forEach(function (p) { (p.notes.unread_tickets || []).forEach(function (t) { unread.push(t.ticket_number); }); });
+  if (unread.length) items.push({ c: "var(--text-muted)", unread: true,
+    t: unread.length + " ticket" + (unread.length > 1 ? "s" : "") + " in the last " + bd.rules.notes_window_days + " days couldn't have " + (unread.length > 1 ? "their" : "its") + " notes read by the grader, so " + (unread.length > 1 ? "they're" : "it's") + " not counted for or against anyone. Re-grade them in the extension to fill them in." });
   if (!items.length) return null;
+  function copy() {
+    try { navigator.clipboard.writeText(unread.join("\n")); setCopied(true); setTimeout(function () { setCopied(false); }, 2500); } catch (e) {}
+  }
   return (
     <div style={{ display: "grid", gap: 8, marginBottom: 14 }}>
-      {items.map(function (n, i) { return <div key={i} role="alert" style={{ padding: "10px 14px", borderRadius: 10, border: "1px solid " + tint(n.c, 40), background: tint(n.c, 10), color: "var(--text-primary)", fontSize: 12 }}>{n.t}</div>; })}
+      {items.map(function (n, i) {
+        return (
+          <div key={i} role={n.unread ? undefined : "alert"} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", padding: "10px 14px", borderRadius: 10, border: "1px solid " + tint(n.c, 40), background: tint(n.c, 10), color: "var(--text-primary)", fontSize: 12 }}>
+            <span style={{ flex: 1, minWidth: 240 }}>{n.t}</span>
+            {n.unread && <button className="eb-btn" onClick={copy} style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-card)", color: copied ? "var(--green)" : "var(--cyan)", fontWeight: 700, fontSize: 11.5, cursor: "pointer", whiteSpace: "nowrap" }}>{copied ? "Copied ✓" : "Copy the " + unread.length + " ticket numbers"}</button>}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -624,7 +655,7 @@ function PersonDetail({ p, model, period, reload }) {
             {!raw.bonus_eligible && <span style={{ padding: "3px 10px", borderRadius: 999, background: "var(--bg-card)", border: "1px solid var(--border)" }}>Salaried</span>}
             <span style={{ padding: "3px 10px", borderRadius: 999, background: tint(lv.color, 14), color: lv.color, fontWeight: 800 }}>{lv.label}</span>
           </div>
-          <StartDate p={p} bd={bd} reload={reload} />
+          <TenureLine p={p} bd={bd} />
         </div>
         <Ring score={p.overall} size={96} stroke={7} label="Overall" />
       </div>
@@ -686,6 +717,10 @@ function PersonDetail({ p, model, period, reload }) {
 
       <Attendance p={p} bd={bd} />
 
+      <Employment p={p} bd={bd} reload={reload} />
+
+      <Discipline p={p} bd={bd} reload={reload} />
+
       <div style={{ marginTop: 28, color: "var(--text-muted)", fontSize: 11, lineHeight: 1.6 }}>
         Scores and ranks are the Store Scorecard's own. Accessory figures are the Sales & Repairs import{bd.accessories_imported_at ? " (last imported " + new Date(bd.accessories_imported_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + ")" : ""}. Profit is credited to whoever repaired the ticket. Read {new Date(bd.generated_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.
       </div>
@@ -693,45 +728,302 @@ function PersonDetail({ p, model, period, reload }) {
   );
 }
 
-function StartDate({ p, bd, reload }) {
+// ─── employment record + disciplinary marks (Matt, 2026-12-08) ────────────────
+// Stored in employee_records / employee_discipline (RLS on, no policies), read and
+// written only through the admin route. Pay is hidden until asked for, so the panel
+// can be on screen in front of the person it is about. Neither is sent to the AI.
+var LEVELS = {
+  coaching: { label: "Coaching", color: "var(--cyan)", hint: "A conversation, written down" },
+  verbal: { label: "Verbal warning", color: "var(--yellow)", hint: "First formal step" },
+  written: { label: "Written warning", color: "var(--orange)", hint: "Signed and kept on file" },
+  final: { label: "Final warning", color: "var(--red)", hint: "Next step is separation" },
+};
+var LEVEL_ORDER = ["coaching", "verbal", "written", "final"];
+function payLabel(r) {
+  if (!r || r.pay_rate == null) return null;
+  var n = Number(r.pay_rate);
+  return r.pay_type === "salary" ? money(n) + " / year" : money(n, 2) + " / hour";
+}
+function longDay(ymd) { return ymd ? new Date(ymd + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }) : null; }
+function monthsBetween(a, b) {
+  var x = new Date(a + "T12:00:00"), y = new Date(b + "T12:00:00");
+  return (y.getFullYear() - x.getFullYear()) * 12 + (y.getMonth() - x.getMonth()) - (y.getDate() < x.getDate() ? 1 : 0);
+}
+async function post(auth, body) {
+  var r = await auth.authFetch("/api/dialpad/employee-breakdown", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  var j = await r.json().catch(function () { return {}; });
+  if (!r.ok || !j.success) throw new Error(j.error || "HTTP " + r.status);
+  return j;
+}
+var inputStyle = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--border)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, fontFamily: "inherit" };
+var labelStyle = { display: "block", color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 5 };
+function Field({ label, children, hint }) {
+  return <label style={{ display: "block" }}><span style={labelStyle}>{label}</span>{children}{hint && <span style={{ display: "block", color: "var(--text-muted)", fontSize: 11, marginTop: 4 }}>{hint}</span>}</label>;
+}
+function Info({ label, value, note, muted }) {
+  return (
+    <div className="eb-section" style={{ background: "var(--bg-card)", borderRadius: 14, padding: "14px 14px 12px", border: "1px solid var(--border-light)" }}>
+      <div style={{ color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" }}>{label}</div>
+      <div style={{ color: muted ? "var(--text-muted)" : "var(--text-primary)", fontSize: 16, fontWeight: 800, marginTop: 6, lineHeight: 1.25 }}>{value}</div>
+      {note && <div style={{ color: "var(--text-secondary)", fontSize: 11.5, marginTop: 6, lineHeight: 1.4 }}>{note}</div>}
+    </div>
+  );
+}
+function Pill({ color, children }) {
+  return <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 999, background: tint(color, 16), color: color, fontWeight: 800, fontSize: 11.5, whiteSpace: "nowrap" }}>{children}</span>;
+}
+
+// One line under the name: how long they've been here, from the record.
+function TenureLine({ p, bd }) {
+  var r = p.raw.record;
+  if (bd.records_unavailable) return null;
+  if (!r || !r.start_date) return <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)" }}>Start date not set — add it under <b>Employment</b> below.</div>;
+  return (
+    <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)" }}>
+      With the company <b style={{ color: "var(--text-primary)" }}>{tenure(r.start_date, bd.today)}</b> · since {longDay(r.start_date)}
+      {r.position ? <span> · {r.position}</span> : null}
+    </div>
+  );
+}
+
+function Employment({ p, bd, reload }) {
   var auth = useAuth();
+  var r = p.raw.record || {};
   var [editing, setEditing] = useState(false);
-  var [val, setVal] = useState(p.raw.start_date || "");
+  var [showPay, setShowPay] = useState(false);
+  var [form, setForm] = useState(null);
   var [busy, setBusy] = useState(false);
   var [err, setErr] = useState(null);
-  var today = new Date().toISOString().slice(0, 10);
-  var ten = tenure(p.raw.start_date, today);
+  function start() {
+    setForm({
+      position: r.position || p.role || "", original_position: r.original_position || "",
+      promoted_on: r.promoted_on || "", start_date: r.start_date || "",
+      pay_type: r.pay_type || "hourly", pay_rate: r.pay_rate == null ? "" : String(r.pay_rate), notes: r.notes || "",
+    });
+    setErr(null); setEditing(true);
+  }
+  function set(k, v) { setForm(Object.assign({}, form, (function () { var o = {}; o[k] = v; return o; })())); }
   async function save() {
     setBusy(true); setErr(null);
-    try {
-      var r = await auth.authFetch("/api/dialpad/employee-breakdown", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set_start_date", name: p.name, start_date: val || null }) });
-      var j = await r.json();
-      if (!r.ok || !j.success) throw new Error(j.error || "HTTP " + r.status);
-      setEditing(false); reload();
-    } catch (e) { setErr(e.message); }
+    try { await post(auth, { action: "set_record", name: p.name, record: form }); setEditing(false); reload(); }
+    catch (e) { setErr(e.message); }
     setBusy(false);
   }
-  if (!bd.start_date_supported) {
-    return <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)" }}>Length at company: <span style={{ color: "var(--orange)" }}>needs <code>{bd.start_date_migration}</code> run in Supabase</span></div>;
-  }
-  if (editing) {
-    return (
-      <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <label style={{ fontSize: 12, color: "var(--text-secondary)" }} htmlFor="eb-start">Started</label>
-        <input id="eb-start" type="date" value={val} max={today} onChange={function (e) { setVal(e.target.value); }} autoFocus
-          style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: 13, fontFamily: "inherit" }} />
-        <button className="eb-btn" onClick={save} disabled={busy} style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "var(--purple)", color: "#fff", fontWeight: 700, cursor: "pointer", fontSize: 12 }}>{busy ? "Saving…" : "Save"}</button>
-        <button className="eb-btn" onClick={function () { setEditing(false); setVal(p.raw.start_date || ""); setErr(null); }} style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", fontSize: 12 }}>Cancel</button>
-        {err && <span role="alert" style={{ color: "var(--red)", fontSize: 12 }}>{err}</span>}
+  var pay = payLabel(r);
+  var promoted = r.promoted_on && r.original_position;
+  var right = !bd.records_unavailable && !editing ? (
+    <button className="eb-btn" onClick={start} style={{ padding: "7px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-card)", color: "var(--cyan)", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>{p.raw.record ? "Edit" : "＋ Add details"}</button>
+  ) : null;
+
+  var body;
+  if (bd.records_unavailable) {
+    body = <div style={{ padding: "14px 16px", borderRadius: 12, background: tint("var(--cyan)", 8), border: "1px solid " + tint("var(--cyan)", 30), color: "var(--text-body)", fontSize: 12.5 }}>{bd.records_unavailable}</div>;
+  } else if (editing) {
+    var today = bd.today;
+    body = (
+      <div style={{ background: "var(--bg-card)", borderRadius: 16, padding: 18, border: "1px solid " + tint("var(--purple)", 35), animation: "eb-rise .35s both" }}>
+        <div className="eb-grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+          <Field label="Position"><input style={inputStyle} value={form.position} onChange={function (e) { set("position", e.target.value); }} placeholder="e.g. Store Manager" autoFocus /></Field>
+          <Field label="Start date"><input style={inputStyle} type="date" max={today} value={form.start_date} onChange={function (e) { set("start_date", e.target.value); }} /></Field>
+          <Field label="Hired as" hint="Their original position, if it's changed"><input style={inputStyle} value={form.original_position} onChange={function (e) { set("original_position", e.target.value); }} placeholder="e.g. Device Professional" /></Field>
+          <Field label="Promoted on" hint="When they moved off the original position"><input style={inputStyle} type="date" max={today} value={form.promoted_on} onChange={function (e) { set("promoted_on", e.target.value); }} /></Field>
+          <Field label="Gross pay">
+            <div style={{ display: "flex", gap: 8 }}>
+              <input style={Object.assign({}, inputStyle, { flex: 1 })} inputMode="decimal" value={form.pay_rate} onChange={function (e) { set("pay_rate", e.target.value); }} placeholder={form.pay_type === "salary" ? "per year" : "per hour"} />
+              <div role="radiogroup" aria-label="Pay type" style={{ display: "flex", background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: 9, padding: 3 }}>
+                {["hourly", "salary"].map(function (t) {
+                  var on = form.pay_type === t;
+                  return <button key={t} type="button" role="radio" aria-checked={on} className="eb-btn" onClick={function () { set("pay_type", t); }} style={{ padding: "5px 11px", borderRadius: 7, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "var(--text-secondary)" }}>{t === "hourly" ? "Hourly" : "Salary"}</button>;
+                })}
+              </div>
+            </div>
+          </Field>
+          <Field label="Notes"><input style={inputStyle} value={form.notes} onChange={function (e) { set("notes", e.target.value); }} placeholder="Optional" /></Field>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 16, flexWrap: "wrap" }}>
+          <button className="eb-btn" onClick={save} disabled={busy} style={{ padding: "9px 18px", borderRadius: 10, border: "none", background: "var(--purple)", color: "#fff", fontWeight: 800, fontSize: 13, cursor: busy ? "wait" : "pointer" }}>{busy ? "Saving…" : "Save"}</button>
+          <button className="eb-btn" onClick={function () { setEditing(false); setErr(null); }} style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", fontSize: 13, cursor: "pointer" }}>Cancel</button>
+          {err && <span role="alert" style={{ color: "var(--red)", fontSize: 12.5 }}>{err}</span>}
+        </div>
+      </div>
+    );
+  } else if (!p.raw.record) {
+    body = <div style={{ padding: "16px 18px", borderRadius: 14, background: "var(--bg-card)", border: "1px dashed var(--border)", color: "var(--text-secondary)", fontSize: 13 }}>Nothing recorded yet. Add their position, start date and pay.</div>;
+  } else {
+    body = (
+      <div className="eb-grid4" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+        <Info label="Position" value={r.position || "Not set"} muted={!r.position} />
+        <Info label="Hired as" value={r.original_position || r.position || "Not set"} muted={!(r.original_position || r.position)}
+          note={promoted ? "Promoted " + longDay(r.promoted_on) + (r.start_date ? " · after " + Math.max(0, monthsBetween(r.start_date, r.promoted_on)) + " months" : "") : (r.original_position ? "Promotion date not set" : null)} />
+        <Info label="Started" value={r.start_date ? longDay(r.start_date) : "Not set"} muted={!r.start_date} note={r.start_date ? tenure(r.start_date, bd.today) + " with the company" : null} />
+        <div className="eb-section" style={{ background: "var(--bg-card)", borderRadius: 14, padding: "14px 14px 12px", border: "1px solid var(--border-light)" }}>
+          <div style={{ color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" }}>Gross pay</div>
+          {pay ? (
+            <button className="eb-btn" onClick={function () { setShowPay(!showPay); }} aria-label={showPay ? "Hide pay" : "Show pay"}
+              style={{ display: "block", marginTop: 6, padding: 0, border: "none", background: "none", cursor: "pointer", color: "var(--text-primary)", fontFamily: "inherit", fontSize: 18, fontWeight: 800, filter: showPay ? "none" : "blur(7px)", transition: "filter .25s", userSelect: showPay ? "auto" : "none" }}>{pay}</button>
+          ) : <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 6 }}>Not set</div>}
+          {pay && <div style={{ color: "var(--text-muted)", fontSize: 10.5, marginTop: 6 }}>{showPay ? "Click to hide" : "Hidden — click to show"}</div>}
+        </div>
       </div>
     );
   }
   return (
-    <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)", display: "flex", gap: 8, alignItems: "center" }}>
-      {p.raw.start_date ? (
-        <span>With the company <b style={{ color: "var(--text-primary)" }}>{ten}</b> · since {new Date(p.raw.start_date + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</span>
-      ) : <span>Length at company not set</span>}
-      <button className="eb-btn" onClick={function () { setEditing(true); }} style={{ padding: "3px 10px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--bg-card)", color: "var(--cyan)", cursor: "pointer", fontSize: 11, fontWeight: 700 }}>{p.raw.start_date ? "Edit" : "Add start date"}</button>
+    <Section title="Employment" sub={r.updated_by ? "Last updated by " + r.updated_by + " · " + new Date(r.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Position, promotion, start date and pay. Admins only; never sent to the AI."} delay={340} right={right}>
+      {body}
+      {!editing && r.notes ? <div style={{ marginTop: 10, color: "var(--text-body)", fontSize: 12.5 }}>{r.notes}</div> : null}
+    </Section>
+  );
+}
+
+function Discipline({ p, bd, reload }) {
+  var auth = useAuth();
+  var marks = p.raw.marks || [];
+  var [adding, setAdding] = useState(false);
+  var [form, setForm] = useState({ mark_date: bd.today, level: "coaching", reason: "", note: "" });
+  var [busy, setBusy] = useState(false);
+  var [err, setErr] = useState(null);
+  var [confirmId, setConfirmId] = useState(null);
+  var yearAgo = (function () { var d = new Date(bd.today + "T12:00:00Z"); d.setUTCFullYear(d.getUTCFullYear() - 1); return d.toISOString().slice(0, 10); })();
+  var recent = marks.filter(function (m) { return m.mark_date >= yearAgo; });
+  var top = recent.reduce(function (a, m) { return Math.max(a, LEVEL_ORDER.indexOf(m.level)); }, -1);
+  function set(k, v) { var o = Object.assign({}, form); o[k] = v; setForm(o); }
+  async function save() {
+    setBusy(true); setErr(null);
+    try { await post(auth, { action: "add_mark", name: p.name, mark: form }); setAdding(false); setForm({ mark_date: bd.today, level: "coaching", reason: "", note: "" }); reload(); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  async function remove(id) {
+    setBusy(true); setErr(null);
+    try { await post(auth, { action: "remove_mark", id: id }); setConfirmId(null); reload(); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  var right = !bd.records_unavailable && !adding ? (
+    <button className="eb-btn" onClick={function () { setErr(null); setAdding(true); }} style={{ padding: "7px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-card)", color: "var(--orange)", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>＋ Record a mark</button>
+  ) : null;
+  return (
+    <Section title={<span>Disciplinary record <span style={{ marginLeft: 6, padding: "2px 8px", borderRadius: 999, border: "1px solid var(--border)", color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 700, verticalAlign: "middle" }}>work in progress</span></span>}
+      sub="Progressive discipline, oldest step first. The highest step in the last 12 months is lit." delay={380} right={right}>
+      {bd.records_unavailable ? (
+        <div style={{ padding: "14px 16px", borderRadius: 12, background: tint("var(--cyan)", 8), border: "1px solid " + tint("var(--cyan)", 30), color: "var(--text-body)", fontSize: 12.5 }}>{bd.records_unavailable}</div>
+      ) : (
+        <div>
+          {/* the ladder */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginBottom: 12 }}>
+            {LEVEL_ORDER.map(function (k, i) {
+              var L = LEVELS[k], reached = i <= top, here = i === top;
+              var n = recent.filter(function (m) { return m.level === k; }).length;
+              return (
+                <div key={k} style={{ position: "relative", padding: "10px 10px 9px", borderRadius: 12, background: reached ? tint(L.color, here ? 20 : 10) : "var(--bg-card)", border: "1px solid " + (here ? L.color : "var(--border-light)"), transition: "all .3s" }}>
+                  <div style={{ color: reached ? L.color : "var(--text-secondary)", fontSize: 12, fontWeight: 800 }}>{i + 1}. {L.label}</div>
+                  <div style={{ color: "var(--text-muted)", fontSize: 10.5, marginTop: 2 }}>{n ? n + " in 12 months" : L.hint}</div>
+                </div>
+              );
+            })}
+          </div>
+          {adding && (
+            <div style={{ background: "var(--bg-card)", borderRadius: 16, padding: 18, border: "1px solid " + tint("var(--orange)", 40), marginBottom: 12, animation: "eb-rise .35s both" }}>
+              <div className="eb-grid2" style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 14 }}>
+                <Field label="Date"><input style={inputStyle} type="date" max={bd.today} value={form.mark_date} onChange={function (e) { set("mark_date", e.target.value); }} /></Field>
+                <Field label="Step">
+                  <div role="radiogroup" aria-label="Step" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {LEVEL_ORDER.map(function (k) {
+                      var on = form.level === k, L = LEVELS[k];
+                      return <button key={k} type="button" role="radio" aria-checked={on} className="eb-btn" onClick={function () { set("level", k); }} style={{ padding: "8px 12px", borderRadius: 9, cursor: "pointer", fontSize: 12, fontWeight: 800, border: "1px solid " + (on ? L.color : "var(--border)"), background: on ? tint(L.color, 16) : "var(--bg-input)", color: on ? L.color : "var(--text-secondary)" }}>{L.label}</button>;
+                    })}
+                  </div>
+                </Field>
+              </div>
+              <div style={{ marginTop: 14 }}><Field label="What it was for (required)"><input style={inputStyle} value={form.reason} onChange={function (e) { set("reason", e.target.value); }} placeholder="e.g. Third late clock-in this month" autoFocus /></Field></div>
+              <div style={{ marginTop: 14 }}><Field label="Details"><textarea style={Object.assign({}, inputStyle, { minHeight: 70, resize: "vertical" })} value={form.note} onChange={function (e) { set("note", e.target.value); }} placeholder="What was said, what was agreed, what happens next" /></Field></div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 14, flexWrap: "wrap" }}>
+                <button className="eb-btn" onClick={save} disabled={busy} style={{ padding: "9px 18px", borderRadius: 10, border: "none", background: "var(--orange)", color: "#1a0d00", fontWeight: 800, fontSize: 13, cursor: busy ? "wait" : "pointer" }}>{busy ? "Saving…" : "Record it"}</button>
+                <button className="eb-btn" onClick={function () { setAdding(false); setErr(null); }} style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", fontSize: 13, cursor: "pointer" }}>Cancel</button>
+                {err && <span role="alert" style={{ color: "var(--red)", fontSize: 12.5 }}>{err}</span>}
+              </div>
+            </div>
+          )}
+          {marks.length ? (
+            <div style={{ display: "grid", gap: 8 }}>
+              {marks.map(function (m) {
+                var L = LEVELS[m.level] || LEVELS.coaching, old = m.mark_date < yearAgo;
+                return (
+                  <div key={m.id} style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 14, alignItems: "start", padding: "12px 14px", borderRadius: 12, background: "var(--bg-card)", border: "1px solid var(--border-light)", borderLeft: "4px solid " + L.color, opacity: old ? 0.6 : 1 }}>
+                    <div style={{ minWidth: 108 }}>
+                      <div style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 12.5 }}>{longDay(m.mark_date)}</div>
+                      <div style={{ marginTop: 4 }}><Pill color={L.color}>{L.label}</Pill></div>
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ color: "var(--text-primary)", fontWeight: 700, fontSize: 13 }}>{m.reason}</div>
+                      {m.note && <div style={{ color: "var(--text-body)", fontSize: 12.5, marginTop: 4, lineHeight: 1.45, whiteSpace: "pre-wrap" }}>{m.note}</div>}
+                      <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 6 }}>Recorded by {m.recorded_by || "—"}{old ? " · over 12 months ago" : ""}</div>
+                    </div>
+                    {confirmId === m.id ? (
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <span style={{ color: "var(--text-secondary)", fontSize: 11.5 }}>Remove for good?</span>
+                        <button className="eb-btn" onClick={function () { remove(m.id); }} disabled={busy} style={{ padding: "5px 10px", borderRadius: 8, border: "none", background: "var(--red)", color: "#fff", fontWeight: 800, fontSize: 11.5, cursor: "pointer" }}>Remove</button>
+                        <button className="eb-btn" onClick={function () { setConfirmId(null); }} style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", fontSize: 11.5, cursor: "pointer" }}>Keep</button>
+                      </div>
+                    ) : (
+                      <button className="eb-btn" onClick={function () { setConfirmId(m.id); }} aria-label="Remove this mark" style={{ padding: "4px 9px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "var(--text-muted)", fontSize: 11, cursor: "pointer" }}>Remove</button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : !adding ? (
+            <div style={{ padding: "14px 16px", borderRadius: 12, background: tint("var(--green)", 8), border: "1px solid " + tint("var(--green)", 28), color: "var(--text-primary)", fontSize: 12.5, fontWeight: 600 }}>No disciplinary marks on file.</div>
+          ) : null}
+          {err && !adding && <div role="alert" style={{ color: "var(--red)", fontSize: 12.5, marginTop: 8 }}>{err}</div>}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+// The whole team in one table (Matt: "a full breakdown of employees from position to
+// wage, start date, and date promoted"). Pay stays blurred until asked for.
+function TeamRecords({ model, list, onOpen }) {
+  var [showPay, setShowPay] = useState(false);
+  var bd = model.bd;
+  if (bd.records_unavailable) return <div style={{ padding: 20, borderRadius: 14, background: tint("var(--cyan)", 8), border: "1px solid " + tint("var(--cyan)", 30), color: "var(--text-body)", fontSize: 13 }}>{bd.records_unavailable}</div>;
+  var yearAgo = (function () { var d = new Date(bd.today + "T12:00:00Z"); d.setUTCFullYear(d.getUTCFullYear() - 1); return d.toISOString().slice(0, 10); })();
+  var th = { textAlign: "left", padding: "10px 12px", color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", whiteSpace: "nowrap", borderBottom: "1px solid var(--border)" };
+  var td = { padding: "12px", fontSize: 13, color: "var(--text-body)", borderBottom: "1px solid var(--border-light)", whiteSpace: "nowrap" };
+  return (
+    <div className="eb-section" style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border-light)", overflow: "hidden" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 14px", borderBottom: "1px solid var(--border-light)", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>Click a row for the full breakdown and to edit the record.</div>
+        <button className="eb-btn" onClick={function () { setShowPay(!showPay); }} style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-card-inner)", color: "var(--cyan)", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>{showPay ? "Hide pay" : "Show pay"}</button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontVariantNumeric: "tabular-nums" }}>
+          <thead><tr>
+            {["Employee", "Position", "Hired as", "Promoted", "Started", "Tenure", "Gross pay", "Marks · 12 mo"].map(function (h) { return <th key={h} style={th}>{h}</th>; })}
+          </tr></thead>
+          <tbody>
+            {list.map(function (p) {
+              var r = p.raw.record || {};
+              var recent = (p.raw.marks || []).filter(function (m) { return m.mark_date >= yearAgo; });
+              var top = recent.reduce(function (a, m) { return Math.max(a, LEVEL_ORDER.indexOf(m.level)); }, -1);
+              var pay = payLabel(r);
+              return (
+                <tr key={p.name} className="eb-row" onClick={function () { onOpen(p.name); }} style={{ cursor: "pointer" }}>
+                  <td style={td}><div style={{ display: "flex", alignItems: "center", gap: 10 }}><Avatar name={p.name} store={p.store} size={30} /><div><div style={{ color: "var(--text-primary)", fontWeight: 800 }}>{p.name}</div><div style={{ color: storeOf(p.store).color, fontSize: 11, fontWeight: 700 }}>{storeShort(p.store)}</div></div></div></td>
+                  <td style={td}>{r.position || <span style={{ color: "var(--text-muted)" }}>{p.role || "—"}</span>}</td>
+                  <td style={td}>{r.original_position || "—"}</td>
+                  <td style={td}>{r.promoted_on ? longDay(r.promoted_on) : "—"}</td>
+                  <td style={td}>{r.start_date ? longDay(r.start_date) : <span style={{ color: "var(--orange)" }}>Not set</span>}</td>
+                  <td style={td}>{r.start_date ? tenure(r.start_date, bd.today) : "—"}</td>
+                  <td style={Object.assign({}, td, { fontWeight: 700, color: "var(--text-primary)" })}>{pay ? <span style={{ filter: showPay ? "none" : "blur(6px)", transition: "filter .25s" }}>{pay}</span> : "—"}</td>
+                  <td style={td}>{recent.length ? <Pill color={LEVELS[LEVEL_ORDER[top]].color}>{recent.length} · {LEVELS[LEVEL_ORDER[top]].label}</Pill> : <span style={{ color: "var(--green)", fontWeight: 700 }}>None</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -760,7 +1052,7 @@ function WarningCard({ w, p, bd, defaultOpen }) {
           <div style={{ padding: "0 16px 14px 74px" }}>
             {w.key === "notes" && (
               <div>
-                <div style={{ display: "grid", gap: 2 }}>
+                <div style={{ display: "grid", gap: 2, maxHeight: 360, overflowY: "auto" }}>
                   {raw.notes.tickets.map(function (t) {
                     return (
                       <a key={t.ticket_number} className="eb-row" href={"https://cpr.repairq.io/ticket/" + t.ticket_number} target="_blank" rel="noreferrer"
@@ -768,12 +1060,15 @@ function WarningCard({ w, p, bd, defaultOpen }) {
                         <span style={{ color: "var(--cyan)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>#{t.ticket_number}</span>
                         <span style={{ overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{t.device || "—"}</span>
                         <span style={{ color: "var(--text-secondary)" }}>{dayLabel(t.date)}</span>
-                        <span style={{ color: scoreColor(t.score), fontWeight: 800, minWidth: 28, textAlign: "right" }}>{t.score}</span>
+                        <span style={{ color: "var(--red)", fontWeight: 700, fontSize: 11 }}>no notes</span>
                       </a>
                     );
                   })}
                 </div>
-                {raw.notes.below > raw.notes.tickets.length && <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 6 }}>Showing the {raw.notes.tickets.length} most recent of {raw.notes.below}. Ticket Compliance has the full list.</div>}
+                <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
+                  All {raw.notes.tickets.length} listed. This only asks whether the ticket has any notes at all; how good they are is graded on Ticket Compliance.
+                  {raw.notes.unread ? " " + raw.notes.unread + " of " + p.name.split(" ")[0] + "'s tickets couldn't be read by the grader and aren't counted either way." : ""}
+                </div>
               </div>
             )}
             {w.key === "late" && <IncidentList incidents={raw.attendance.incidents} />}
@@ -964,7 +1259,7 @@ function factsFor(p, model, period) {
     phone: Object.assign({ score: p.ratings.phone.value, calls_answered: emp && emp.audit ? emp.audit.total_audits : 0, avg_audit_pct: emp && emp.audit ? emp.audit.avg_pct : null, appointment_offered_pct: emp && emp.audit ? emp.audit.appt_rate : null, warranty_mentioned_pct: emp && emp.audit ? emp.audit.warranty_rate : null }, rk("phone")),
     gp_per_scheduled_hour: raw.gp.per_hour, team_median_gp_per_hour: model.teamGpHour != null ? Math.round(model.teamGpHour) : null,
     attendance: a ? { last30: a[30], last60: a[60], last90: a[90] } : (raw.attendance && raw.attendance.tracked === false ? "does not clock in (salaried)" : "not available"),
-    ticket_notes_last_60_days: { under_40: raw.notes.below, graded: raw.notes.graded },
+    ticket_notes_last_60_days: { with_no_notes_at_all: raw.notes.none, with_notes: raw.notes.with_notes, notes_unreadable_not_counted: raw.notes.unread },
     missed_closeouts_on_solo_close: raw.closes.missed.length, solo_closes: raw.closes.solo,
     named_reviews: { this_month: raw.reviews.month, last_90_days: raw.reviews.d90 },
     warnings: p.warnings.map(function (w) { return w.title + " — " + w.detail; }),
