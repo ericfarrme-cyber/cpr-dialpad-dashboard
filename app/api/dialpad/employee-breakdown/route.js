@@ -60,7 +60,8 @@ var MARK_LEVELS = ["coaching", "verbal", "written", "final"];
 // Read from the scraped Notes section itself, not from the AI's grade:
 //   "[Name - 03 Dec 2026 3:10 pm] text" entries by a person  -> notes
 //   RepairQ's empty state "Add the first note to this ticket" -> none
-//   only system entries (website lead, Assurant JIT claim)   -> none
+//   only system entries, WITH headers (table was read)       -> none
+//   only a system line, NO headers (table was not read)      -> unread
 //   "(not found on page)" / blank                            -> unread: the grader
 //     failed to capture the section (75 of 1,083 tickets in Oct-Dec, in bursts), so
 //     we cannot say -- never counted against anyone, listed for a re-grade instead.
@@ -73,10 +74,13 @@ function noteState(raw) {
   while ((m = re.exec(s))) heads.push(m[1].trim());
   if (heads.some(function (n) { return !SYSTEM_AUTHOR.test(n); })) return "notes";
   if (heads.length || /add the first note/i.test(s)) return "none";
-  // Older captures with no "[Name - date]" headers: real words left after the
-  // boilerplate is removed count as notes.
+  // No "[Name - date]" headers at all means the notes TABLE was not read -- the
+  // grader saved loose text instead. Real words left after the boilerplate count as
+  // notes; nothing but a system line is UNREAD, not "none" (Matt, 2026-12-09:
+  // #16725615 saved only Assurant's highlighted JIT row while RepairQ holds two notes
+  // from Duncan under it. 5 tickets ever were captured this way, of 171 JIT claims).
   var rest = s.replace(SYSTEM_TEXT, "").replace(/totals[\s\S]*$/i, "").replace(/[^A-Za-z]/g, "");
-  return rest.length >= 15 ? "notes" : "none";
+  return rest.length >= 15 ? "notes" : "unread";
 }
 
 function json(d, s) { return NextResponse.json(d, { status: s || 200 }); }
