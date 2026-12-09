@@ -28,7 +28,13 @@ function Row(props) {
   var [open, setOpen] = useState(r.status === "flagged");
   var [note, setNote] = useState("");
   var cashBad = r.cash_variance !== null && Math.abs(r.cash_variance) > tol;
-  var cardBad = r.card_variance !== null && Math.abs(r.card_variance) > tol;
+  // A Square refund the closer said was run: Square reads high by exactly the
+  // refund until it posts (3-4 hours), so that gap is not a miss.
+  var exF = (r.extracted && r.extracted.form) || {};
+  var refundPaid = Number(exF.card_paid_out) || 0;
+  var refundGap = r.card_variance !== null && refundPaid > 0 && Math.abs(Number(r.card_variance) - refundPaid) <= 1;
+  var refundPending = refundGap && exF.refund_answer === "yes";
+  var cardBad = r.card_variance !== null && Math.abs(r.card_variance) > tol && !refundPending;
   var s = STATUS[r.status] || STATUS.ok;
   // Drawer figures: saved on the row since 2026-12-03; older nights fall back
   // to what the reader took off the RepairQ screenshot.
@@ -64,6 +70,11 @@ function Row(props) {
             })}
           </div>
           {(r.flag_reasons || []).length ? <div style={{ fontSize: 13, color: "var(--red)" }}>{r.flag_reasons.join(" · ")}</div> : null}
+          {refundGap ? (
+            <div style={{ fontSize: 12.5, color: refundPending ? "var(--text-secondary)" : "var(--red)" }}>
+              Card refund of {money(refundPaid)} paid out in RepairQ — {refundPending ? "the closer says it was run on Square; it posts there 3–4 hours later, which is why Square reads high." : exF.refund_answer === "no" ? "the closer said it was NOT run on Square." : "the closer wasn't asked (saved before the refund question existed)."}
+            </div>
+          ) : null}
           {carry && carry.prev_left != null && begin != null ? (
             <div style={{ fontSize: 12.5, color: Math.abs(begin - carry.prev_left) > tol ? "var(--red)" : "var(--text-secondary)" }}>
               Overnight: {money(carry.prev_left)} was left in the drawer at the {dayLabel(carry.prev_date)} close; it started this day with {money(begin)}.

@@ -111,7 +111,7 @@ function Check(props) {
   var a = numOrNull(props.a), b = numOrNull(props.b);
   if (a === null || b === null) return <div style={{ fontSize: 13, color: "var(--text-muted)" }}>{props.label}: waiting for both figures.</div>;
   var diff = Math.round((b - a) * 100) / 100;
-  var ok = Math.abs(diff) <= props.tolerance;
+  var ok = Math.abs(diff) <= props.tolerance || !!props.explained;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 8,
       background: ok ? "color-mix(in srgb, var(--green) 10%, transparent)" : "color-mix(in srgb, var(--red) 12%, transparent)",
@@ -119,7 +119,7 @@ function Check(props) {
       <span style={{ fontSize: 18 }}>{ok ? "✓" : "✕"}</span>
       <div style={{ fontSize: 13.5, color: "var(--text-primary)" }}>
         <b>{props.label}</b>{" — "}
-        {diff === 0 ? "matches exactly" : (ok ? "within $" + props.tolerance + " (" + (diff > 0 ? "+" : "−") + money(Math.abs(diff)) + ")" : "off by " + money(Math.abs(diff)) + (diff > 0 ? " over" : " short"))}
+        {props.explained ? "Square reads " + money(Math.abs(diff)) + " high — the refund that hasn't reached Square yet" : diff === 0 ? "matches exactly" : (ok ? "within $" + props.tolerance + " (" + (diff > 0 ? "+" : "−") + money(Math.abs(diff)) + ")" : "off by " + money(Math.abs(diff)) + (diff > 0 ? " over" : " short"))}
         <span style={{ color: "var(--text-muted)" }}> · {props.aLabel} {money(a)} vs {props.bLabel} {money(b)}</span>
       </div>
     </div>
@@ -142,7 +142,9 @@ export default function CloseOut() {
   var [vctNotReport, setVctNotReport] = useState(false);
   var [sqWarn, setSqWarn] = useState([]);
   var [extracted, setExtracted] = useState({});
-  var [f, setF] = useState({ repairq_cash: "", drawer_counted: "", beginning_balance: "", repairq_card: "", square_items: "", envelope_amount: "", written: false, note: "" });
+  var [f, setF] = useState({ repairq_cash: "", drawer_counted: "", beginning_balance: "", repairq_card: "", card_paid_out: "", square_items: "", envelope_amount: "", written: false, note: "" });
+  // Square refund question (Matt, 2026-12-09): "yes" / "no" / null.
+  var [refundAnswer, setRefundAnswer] = useState(null);
   var [sqSource, setSqSource] = useState("typed");
   var [busy, setBusy] = useState(false);
   var [err, setErr] = useState(null);
@@ -189,6 +191,7 @@ export default function CloseOut() {
           if (j.fields.drawer_counted !== null) n.drawer_counted = String(j.fields.drawer_counted);
           if (j.fields.beginning_balance !== null) n.beginning_balance = String(j.fields.beginning_balance);
           if (j.fields.repairq_card !== null) n.repairq_card = String(j.fields.repairq_card);
+          n.card_paid_out = j.fields.card_paid_out ? String(j.fields.card_paid_out) : "";
           return n;
         });
       } else {
@@ -218,6 +221,7 @@ export default function CloseOut() {
           repairq_cash: f.repairq_cash, drawer_counted: f.drawer_counted, beginning_balance: f.beginning_balance,
           cash_counted: takings, envelope_amount: f.envelope_amount,
           written_on_envelope: f.written, repairq_card: f.repairq_card, square_items: f.square_items,
+          card_paid_out: f.card_paid_out, refund_answer: refundMatch ? refundAnswer : null,
           square_source: sqSource, note: f.note, extracted: extracted,
           vct_image: vctImg ? { data: vctImg.data, media_type: vctImg.media_type } : null,
           square_image: sqImg ? { data: sqImg.data, media_type: sqImg.media_type } : null,
@@ -241,6 +245,9 @@ export default function CloseOut() {
           <div style={{ fontSize: 14, color: "var(--text-secondary)", marginTop: 6, lineHeight: 1.5 }}>
             {STORE_LABEL[store]} · {date} · closed by {done.closeout.closed_by}
           </div>
+          {done.refund === "pending" ? (
+            <div style={{ marginTop: 8, fontSize: 13.5, color: "var(--text-secondary)" }}>The {money(f.card_paid_out)} refund is noted as pending in Square. Matt can see it on the night.</div>
+          ) : null}
           {flagged ? (
             <div style={{ marginTop: 10, fontSize: 14, color: "var(--text-primary)", lineHeight: 1.55 }}>
               {done.flag_reasons.map(function(x, i) { return <div key={i}>• {x}</div>; })}
@@ -262,6 +269,11 @@ export default function CloseOut() {
   var drawerN = numOrNull(f.drawer_counted), beginN = numOrNull(f.beginning_balance), dropN = numOrNull(f.envelope_amount);
   var takings = drawerN !== null && beginN !== null ? Math.round((drawerN - beginN) * 100) / 100 : null;
   var leftN = drawerN !== null && dropN !== null ? Math.round((drawerN - dropN) * 100) / 100 : null;
+  // A card refund paid out in RepairQ that Square hasn't caught up with: Square reads
+  // high by exactly the refund. Asked only when the gap matches it (within $1).
+  var paidOutN = numOrNull(f.card_paid_out), rqCardN = numOrNull(f.repairq_card), sqN = numOrNull(f.square_items);
+  var cardGap = rqCardN !== null && sqN !== null ? Math.round((sqN - rqCardN) * 100) / 100 : null;
+  var refundMatch = paidOutN !== null && paidOutN > 0 && cardGap !== null && Math.abs(cardGap) > tolerance && Math.abs(cardGap - paidOutN) <= 1;
   return (
     <div style={{ maxWidth: 760, margin: "0 auto", padding: "20px 16px 60px", display: "grid", gap: 14 }}>
       <div>
@@ -314,6 +326,7 @@ export default function CloseOut() {
           <div><span style={label}>Beginning balance</span><input value={f.beginning_balance} inputMode="decimal" onChange={function(e) { set("beginning_balance", e.target.value); }} style={input} placeholder="0.00" /></div>
           <div><span style={label}>RepairQ cash sales</span><input value={f.repairq_cash} inputMode="decimal" onChange={function(e) { set("repairq_cash", e.target.value); }} style={input} placeholder="0.00" /></div>
           <div><span style={label}>RepairQ credit card</span><input value={f.repairq_card} inputMode="decimal" onChange={function(e) { set("repairq_card", e.target.value); }} style={input} placeholder="0.00" /></div>
+          <div><span style={label}>Card refunds paid out</span><input value={f.card_paid_out} inputMode="decimal" onChange={function(e) { set("card_paid_out", e.target.value); setRefundAnswer(null); }} style={input} placeholder="0.00" /></div>
         </div>
         <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.5 }}>
           From the bottom table's Cash row: Counted Totals, Begin Balance and Net Collected. Credit card is the Credit Card row's Net Collected.
@@ -336,7 +349,26 @@ export default function CloseOut() {
 
       <Step n={4} title="Check it" done={false}>
         <Check label="Cash" a={f.repairq_cash} b={takings} aLabel="RepairQ cash sales" bLabel="drawer minus beginning balance" tolerance={tolerance} />
-        <Check label="Card" a={f.repairq_card} b={f.square_items} aLabel="RepairQ" bLabel="Square" tolerance={tolerance} />
+        <Check label="Card" a={f.repairq_card} b={f.square_items} aLabel="RepairQ" bLabel="Square" tolerance={tolerance} explained={refundMatch && refundAnswer === "yes"} />
+        {refundMatch ? (
+          <div role="group" aria-label="Square refund" style={{ border: "1px solid var(--cyan)", borderLeft: "4px solid var(--cyan)", background: "var(--bg-card-inner)", borderRadius: 8, padding: "12px 14px", display: "grid", gap: 10 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.45 }}>
+              RepairQ shows a {money(paidOutN)} card refund paid out tonight, and Square is {money(cardGap)} higher. Did you process the refund on Square?
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {[["yes", "Yes, I ran it on Square"], ["no", "No"]].map(function(o) {
+                var on = refundAnswer === o[0];
+                return <button key={o[0]} onClick={function() { setRefundAnswer(o[0]); }} style={{ padding: "9px 14px", borderRadius: 8, cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 800,
+                  border: "1px solid " + (on ? "var(--cyan)" : "var(--border)"), background: on ? "var(--cyan)" : "transparent", color: on ? "#04121a" : "var(--text-primary)" }}>{o[1]}</button>;
+              })}
+            </div>
+            {refundAnswer === "yes" ? (
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>Good. Square takes 3–4 hours to take a refund off its numbers, so tonight it reads high by the refund. That's expected — the close goes through, and Matt sees the refund marked pending.</div>
+            ) : refundAnswer === "no" ? (
+              <div style={{ fontSize: 13.5, color: "var(--text-primary)", lineHeight: 1.5 }}><b>Run the refund on Square now</b> (open the sale in Square → Issue refund). It won't show on tonight's close — Square takes 3–4 hours to post a refund — so once you've run it, come back and choose <b>Yes</b>. If you submit with No, the night is flagged for Matt.</div>
+            ) : null}
+          </div>
+        ) : null}
         <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>If one is off, recount and check for a payment rung under the wrong type before you submit. If it's still off, submit anyway and write what you found below.</div>
       </Step>
 

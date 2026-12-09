@@ -68,6 +68,8 @@ var VCT_PROMPT = 'This is a screenshot of a RepairQ cash drawer "Reconciliation 
   '  "cash_over_short": number      // the CASH row, Over/Short; negative if in parentheses\n' +
   '  "card_net_collected": number   // the CREDIT CARD row, Net Collected column\n' +
   '  "other_net_collected": number  // the OTHER row, Net Collected column (some card payments get rung as Other)\n' +
+  '  "card_paid_out": number   // the CREDIT CARD row: money paid back out (a Paid Out / Payouts / Refunds column), as a POSITIVE number; 0 if that cell is empty or zero; null if the table has no such column\n' +
+  '  "other_paid_out": number  // the same for the OTHER row\n' +
   '  "card_transactions": number or null,\n' +
   '  "notes": "anything unclear, cut off or unusual"\n' +
   '}\n' +
@@ -172,6 +174,24 @@ function squareWarnings(x, store) {
   return w;
 }
 
+// SQUARE REFUNDS (Matt, 2026-12-09). A refund shows in RepairQ the moment it is
+// paid out, but takes 3-4 hours to come off Square's numbers, so tonight's Square
+// reads high by exactly the refund. When the card gap equals what RepairQ paid out
+// (within $1), the closer is asked whether the refund was run on Square:
+//   "yes" -> refund pending, the gap is explained and the night is not flagged
+//   "no"  -> flagged, and the page tells them to run it now
+// Recomputed here from the saved figures -- the browser's answer alone never
+// clears a flag.
+var REFUND_MATCH = 1;
+function refundState(row) {
+  var form = (row.extracted && row.extracted.form) || {};
+  var paid = Number(form.card_paid_out);
+  if (!(paid > 0) || row.repairq_card == null || row.square_items == null) return null;
+  var gap = Number(row.square_items) - Number(row.repairq_card);
+  if (Math.abs(gap - paid) > REFUND_MATCH) return null;
+  return form.refund_answer === "yes" ? "pending" : form.refund_answer === "no" ? "no" : "unanswered";
+}
+
 // status of a saved night: ok, or flagged with the reasons
 function judge(row) {
   var why = [];
@@ -180,7 +200,11 @@ function judge(row) {
   if (row.repairq_cash == null || row.cash_counted == null) why.push("cash figures missing");
   else if (Math.abs(row.cash_counted - row.repairq_cash) > tol) why.push("cash off by $" + Math.abs(row.cash_counted - row.repairq_cash).toFixed(2));
   if (row.repairq_card == null || row.square_items == null) why.push("card figures missing");
-  else if (Math.abs(row.square_items - row.repairq_card) > tol) why.push("card off by $" + Math.abs(row.square_items - row.repairq_card).toFixed(2));
+  else if (Math.abs(row.square_items - row.repairq_card) > tol) {
+    var rf = refundState(row);
+    if (rf === "no") why.push("a $" + Number(form.card_paid_out).toFixed(2) + " card refund was paid out in RepairQ but the closer said it was NOT run on Square");
+    else if (rf !== "pending") why.push("card off by $" + Math.abs(row.square_items - row.repairq_card).toFixed(2));
+  }
   // The envelope is the closer's drop -- any amount up to what the drawer held.
   if (row.envelope_amount == null) why.push("no envelope amount entered (type 0 if nothing was dropped)");
   else if (row.envelope_amount < 0) why.push("the envelope amount is negative");
@@ -337,6 +361,7 @@ export async function POST(request) {
           drawer_counted: counted,
           beginning_balance: begin,
           repairq_card: cardNet,
+          card_paid_out: num(x.card_paid_out),
         };
         warnings = vctWarnings(x, store);
         if (isNotReport(x)) return json({ success: true, kind: kind, fields: fields, warnings: warnings, not_report: true, raw: x });
@@ -347,6 +372,7 @@ export async function POST(request) {
         if (otherNet && otherNet > 0) {
           if (!cardNet) {
             fields.repairq_card = otherNet;
+            fields.card_paid_out = num(x.other_paid_out);
             warnings.push("RepairQ has the card payments under \"Other\", not \"Credit Card\" (" + usd(otherNet) + "). Used that figure — tell Matt the payment type is set wrong.");
           } else {
             warnings.push("RepairQ also shows " + usd(otherNet) + " under \"Other\" payments. If those were card payments, add them to the card figure.");
@@ -381,7 +407,9 @@ export async function POST(request) {
       // directly only by an older page that did not send the drawer figures.
       var takings = drawer !== null && begin !== null ? Math.round((drawer - begin) * 100) / 100 : num(body.cash_counted);
       var form = { drawer_counted: drawer, beginning_balance: begin,
-        left_in_drawer: drawer !== null && envelope !== null ? Math.round((drawer - envelope) * 100) / 100 : null };
+        left_in_drawer: drawer !== null && envelope !== null ? Math.round((drawer - envelope) * 100) / 100 : null,
+        card_paid_out: num(body.card_paid_out),
+        refund_answer: body.refund_answer === "yes" || body.refund_answer === "no" ? body.refund_answer : null };
       // The most recent earlier close for this store (a closed Sunday is skipped).
       var { data: prev, error: pe } = await supabase.from("cash_closeouts")
         .select("business_date,extracted,envelope_amount")
@@ -428,7 +456,7 @@ export async function POST(request) {
           error: isMissingTable(se) ? "Close-outs can't be saved until sql/migration_cash_controls.sql is run." : se.message,
         }, isMissingTable(se) ? 503 : 500);
       }
-      return json({ success: true, closeout: saved, flag_reasons: why, tolerance: TOLERANCE });
+      return json({ success: true, closeout: saved, flag_reasons: why, tolerance: TOLERANCE, refund: refundState(row) });
     }
 
     // Matt (or Eric) has looked at a flagged night and says what happened.

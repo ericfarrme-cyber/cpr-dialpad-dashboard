@@ -196,6 +196,7 @@ export default function CloseOutGuide() {
           <li>Still off? <B>Submit anyway</B> and write what you found in <B>Anything Matt should know</B>.</li>
         </ol>
         <P>If it says <B>“Saved — but something doesn't match”</B>, <B>message Matt right away</B> and tell him what you found. Made a typo? Press <B>Fix something and save again</B>: saving the same store and date again replaces what you entered.</P>
+        <P><B>Refunded a card payment today?</B> RepairQ shows the refund straight away, but Square takes 3–4 hours to take it off, so tonight Square reads high by the refund. When the gap matches the refund RepairQ paid out, the page asks <B>“Did you process the refund on Square?”</B> Choose <B>Yes</B> if you did: the close goes through and Matt sees it marked pending. If you didn't, run the refund in Square now (open the sale → Issue refund), then choose Yes. Submitting with <B>No</B> flags the night.</P>
       </Section>
 
       <Section id="know" kicker="Good to know" title="The rules in one place">
