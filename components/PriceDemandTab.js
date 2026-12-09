@@ -273,7 +273,12 @@ function Funnel({ calls, appt, converted }) {
   );
 }
 
-export default function PriceDemandTab({ storeFilter }) {
+export default function PriceDemandTab({ storeFilter: headerStore }) {
+  // Store picker on the tab itself (Matt, 2026-12-09: "should be sortable by store").
+  // It already followed the header's store buttons, but nothing on the tab said so.
+  // Starts at the header's choice and follows it when that changes.
+  var [storeFilter, setStoreFilter] = useState(headerStore || "all");
+  useEffect(function() { setStoreFilter(headerStore || "all"); }, [headerStore]);
   var [data, setData] = useState(null);
   var [error, setError] = useState(null);
   var [months, setMonths] = useState(6);
@@ -395,13 +400,17 @@ export default function PriceDemandTab({ storeFilter }) {
             What customers call about, what we charge, and how much of it turns into work · since {data.since}
           </div>
         </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           {refreshing && (
             <span style={{ color: "var(--text-muted)", fontSize: 10.5, marginRight: 4, display: "inline-flex", alignItems: "center", gap: 5 }}>
               <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--cyan)", animation: "pdPulse 1s ease-in-out infinite" }} />
               updating
             </span>
           )}
+          {[["all", "All stores"], ["fishers", "Fishers"], ["bloomington", "Bloomington"], ["indianapolis", "Indianapolis"]].map(function(o) {
+            return <Chip key={o[0]} active={storeFilter === o[0]} onClick={function() { setStoreFilter(o[0]); }}>{o[1]}</Chip>;
+          })}
+          <span style={{ width: 1, height: 18, background: "var(--border)", margin: "0 4px" }} />
           {[3, 6, 12].map(function(m) {
             return <Chip key={m} active={months === m} onClick={function() { setMonths(m); }}>{m} mo</Chip>;
           })}
