@@ -346,12 +346,19 @@ function EarlyMonth({ bd, period, onPeriod, compact }) {
   );
 }
 
-export default function EmployeeBreakdown({ period, scorecard, storeFilter, openName, onClose, drawerOnly, onPeriod }) {
+export default function EmployeeBreakdown({ period, scorecard, storeFilter, openName, onClose, drawerOnly, onPeriod, recordsOnly }) {
   var st = useBreakdown(period, scorecard);
   var [open, setOpen] = useState(openName || null);
   var [filter, setFilter] = useState("all");
-  var [view, setView] = useState("cards");
+  var [view, setView] = useState(recordsOnly ? "records" : "cards");
   useEffect(function () { if (openName) setOpen(openName); }, [openName]);
+  // From the Employees tab (Matt, 2026-12-09: employment info "viewable and
+  // editable in the employee tab"), opening a person lands on Employment.
+  useEffect(function () {
+    if (!recordsOnly || !open) return;
+    var t = setTimeout(function () { var el = document.getElementById("eb-employment"); if (el) el.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" }); }, 650);
+    return function () { clearTimeout(t); };
+  }, [open, recordsOnly]);
 
   var model = st.model;
   var list = useMemo(function () {
@@ -380,10 +387,10 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end", justifyContent: "space-between", marginBottom: 18 }}>
         <div>
           <div style={{ color: "var(--text-secondary)", fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase", fontWeight: 700 }}>{monthName(period)}</div>
-          <h2 style={{ color: "var(--text-primary)", fontSize: 22, fontWeight: 800, margin: "4px 0 2px", letterSpacing: "-.01em" }}>{view === "stores" ? "Store breakdown" : "Team breakdown"}</h2>
-          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{view === "stores" ? "The three stores side by side: profit, hours, efficiency, phones, reviews and the cash log." : "Everyone on the roster, the biggest warnings first. Click a person for the full breakdown."}</div>
+          <h2 style={{ color: "var(--text-primary)", fontSize: 22, fontWeight: 800, margin: "4px 0 2px", letterSpacing: "-.01em" }}>{recordsOnly ? "Employment info" : view === "stores" ? "Store breakdown" : "Team breakdown"}</h2>
+          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{recordsOnly ? "Position, duties, pay, benefits, contacts and offer letters. Click a person to view or edit. Admins only." : view === "stores" ? "The three stores side by side: profit, hours, efficiency, phones, reviews and the cash log." : "Everyone on the roster, the biggest warnings first. Click a person for the full breakdown."}</div>
         </div>
-        {model && (
+        {model && !recordsOnly && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <div role="tablist" aria-label="View" style={{ display: "flex", background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 999, padding: 3 }}>
             {[{ id: "cards", label: "Warnings" }, { id: "records", label: "Team records" }, { id: "stores", label: "Stores" }].map(function (v) {
@@ -413,8 +420,8 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
       </div>
 
       {view === "stores" && <StoreBreakdown period={period} />}
-      {model && view !== "stores" && <EarlyMonth bd={model.bd} period={period} onPeriod={onPeriod} />}
-      {model && view !== "stores" && <Notices bd={model.bd} hideRecords={view === "records"} />}
+      {model && view !== "stores" && !recordsOnly && <EarlyMonth bd={model.bd} period={period} onPeriod={onPeriod} />}
+      {model && view !== "stores" && !recordsOnly && <Notices bd={model.bd} hideRecords={view === "records"} />}
 
       {st.error && !model && <ErrorBox text={st.error} onRetry={st.reload} />}
       {st.loading && !model && <BoardSkeleton />}

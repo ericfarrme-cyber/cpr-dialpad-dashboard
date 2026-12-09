@@ -13,6 +13,7 @@ import PriceDemandTab from "@/components/PriceDemandTab";
 import { useAuth } from "@/components/AuthProvider";
 import ScheduleTab from "@/components/ScheduleTab";
 import EmployeeTab from "@/components/EmployeeTab";
+import EmployeeBreakdown from "@/components/EmployeeBreakdown";
 import SalesTab from "@/components/SalesTab";
 import ScorecardTab from "@/components/ScorecardTab";
 import ComplianceTab from "@/components/ComplianceTab";
@@ -1291,6 +1292,11 @@ export default function DialpadDashboard() {
         {activeTab==="compliance" && <ComplianceTab storeFilter={storeFilter} viewAs={effectiveRole} viewEmployee={previewEmployee} />}
         {activeTab==="price_demand" && <PriceDemandTab storeFilter={storeFilter} />}
         {activeTab==="insights" && <InsightsTab storeFilter={storeFilter} />}
+        {activeTab==="employees" && isAdmin && !previewRole && (
+          <div style={{ marginBottom: 28 }}>
+            <EmployeeBreakdown recordsOnly storeFilter={storeFilter} period={new Date().toLocaleDateString("en-CA", { timeZone: "America/Indiana/Indianapolis" }).slice(0, 7)} />
+          </div>
+        )}
         {activeTab==="employees" && <EmployeeTab storeFilter={storeFilter} />}
         {activeTab==="schedule" && <ScheduleTab storeFilter={storeFilter} />}
         {activeTab==="profitability" && <ProfitabilityTab />}
