@@ -20,7 +20,7 @@ var KEYS = ["fishers", "bloomington", "indianapolis"];
 function sName(k) { return (STORES[k] ? STORES[k].name : k).replace("CPR ", ""); }
 function sColor(k) { return STORES[k] ? STORES[k].color : "var(--text-muted)"; }
 function tint(c, pct) { return "color-mix(in srgb, " + c + " " + (pct || 14) + "%, transparent)"; }
-function prevMonth(p, n) { var y = +p.slice(0, 4), m = +p.slice(5, 7) - (n || 1); while (m < 1) { m += 12; y--; } return y + "-" + String(m).padStart(2, "0"); }
+function prevMonth(p, n) { var y = +p.slice(0, 4), m = +p.slice(5, 7) - (n == null ? 1 : n); while (m < 1) { m += 12; y--; } return y + "-" + String(m).padStart(2, "0"); }
 function monthEnd(p) { var y = +p.slice(0, 4), m = +p.slice(5, 7); return p + "-" + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0"); }
 function monthName(p) { return new Date(p + "-15T12:00:00").toLocaleDateString(undefined, { month: "long", year: "numeric" }); }
 function shortMonth(p) { return new Date(p + "-15T12:00:00").toLocaleDateString(undefined, { month: "short" }); }
@@ -51,6 +51,8 @@ function useStoreData(period) {
       safe("labor", getJson(af, "/api/dialpad/labor?from=" + from + "&to=" + to)),
       safe("pnl", getJson(af, "/api/dialpad/profitability?action=get&period=" + period)),
       safe("pnl", getJson(af, "/api/dialpad/profitability?action=get&period=" + prevMonth(period))),
+      safe("pnl", getJson(af, "/api/dialpad/profitability?action=get&period=" + prevMonth(period, 2))),
+      safe("pnl", getJson(af, "/api/dialpad/profitability?action=get&period=" + prevMonth(period, 3))),
       safe("answer", getJson(af, "/api/dialpad/answer-rate-bonus?month=" + period)),
       safe("reviews", getJson(af, "/api/dialpad/google-tracking?action=tracking&period=" + period)),
       safe("reviews_hist", getJson(af, "/api/dialpad/google-tracking?action=tracking&period=" + prevMonth(period, 1))),
@@ -60,7 +62,7 @@ function useStoreData(period) {
       safe("info", getJson(af, "/api/dialpad/store-ops?action=store_info")),
     ]);
     setSt({ loading: false, period: period, from: from, to: to, isCurrent: isCurrent, today: today, errors: errors,
-      labor: res[0], pnl: res[1], pnlPrev: res[2], answer: res[3], reviews: res[4], reviewsHist: [res[5], res[6], res[7]], cash: res[8], info: res[9] });
+      labor: res[0], pnls: [res[1], res[2], res[3], res[4]], answer: res[5], reviews: res[6], reviewsHist: [res[7], res[8], res[9]], cash: res[10], info: res[11] });
   }, [period, af]);
   useEffect(function () { load(); }, [load]);
   return Object.assign({}, st, { reload: load });
@@ -91,16 +93,19 @@ function buildRows(d) {
     });
   }
 
-  // P&L net profit: this month if entered, else last month, labelled.
+  // P&L net profit: this month if entered, else the latest of the three before
+  // it that is (revenue goes in some days after a month closes), labelled.
   function pnlFor(j, k) {
     var r = j && j.records ? j.records.find(function (x) { return x.store === k; }) : null;
     if (!r || !(Number(r.repair_revenue) > 0 || Number(r.accessory_revenue) > 0)) return null;
     return compute(r).netProfit;
   }
   KEYS.forEach(function (k) {
-    var a = pnlFor(d.pnl, k);
-    if (a != null) { out[k].net = a; out[k].netPeriod = d.period; }
-    else { var b = pnlFor(d.pnlPrev, k); out[k].net = b; out[k].netPeriod = b != null ? prevMonth(d.period) : null; }
+    out[k].net = null; out[k].netPeriod = null;
+    for (var i = 0; i < d.pnls.length; i++) {
+      var v = pnlFor(d.pnls[i], k);
+      if (v != null) { out[k].net = v; out[k].netPeriod = prevMonth(d.period, i) || d.period; break; }
+    }
   });
 
   if (d.answer && d.answer.stores) d.answer.stores.forEach(function (s) { if (out[s.store]) { out[s.store].answer = s.answer_rate; out[s.store].answerOf = s.total_open; } });
@@ -140,7 +145,10 @@ function buildRows(d) {
 var GROUPS = [
   { title: "Money", rows: [
     { key: "net", label: "Net profit", sub: "From the P&L", fmt: function (v) { return usd(v); }, better: "high",
-      foot: function (o, d) { return o.netPeriod && o.netPeriod !== d.period ? shortMonth(o.netPeriod) + " P&L — " + shortMonth(d.period) + "'s isn't entered" : null; } },
+      foot: function (o, d) {
+        if (!o.netPeriod) return "no P&L with revenue in the last 4 months";
+        return o.netPeriod !== d.period ? shortMonth(o.netPeriod) + " P&L — the latest with revenue entered" : null;
+      } },
     { key: "gp", label: "Gross profit", sub: "Graded tickets, by close date", fmt: function (v) { return usd(v); }, better: "high" },
     { key: "revenue", label: "Revenue", sub: "Graded tickets, by close date", fmt: function (v) { return usd(v); }, better: "high",
       foot: function (o) { return o.tickets != null ? num(o.tickets) + " tickets" : null; } },
