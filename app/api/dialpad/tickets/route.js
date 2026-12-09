@@ -102,7 +102,7 @@ C) SERVICE PLANNED: What service/repair will be provided?
 D) REPAIR HISTORY: Any previous repairs mentioned? (e.g. "no previous repairs" or "was repaired elsewhere before")
 E) LIQUID/SPILL CHECK: Any mention of spills, submersion, or liquid damage? (e.g. "no known liquid damage" or "customer reports water exposure")
 F) WARRANTY OFFERED: Was a warranty mentioned or offered?
-G) PRICING: What is the total before tax? Any discounts and reasons?
+G) PRICING: What is the total before tax? Any discounts and reasons? Price belongs HERE, in the intake notes. Exception: a ticket that came in for a DIAGNOSTIC whose price could only be given after the diag — credit the price wherever on the ticket it was later given to the customer.
 H) TURNAROUND/PROMISED BY: When is the customer expecting completion or an update? (e.g. "12-24hrs", "1-2 days for part + 1-2hrs once arrived", "ready by 3pm")
 
 Scoring:
@@ -129,30 +129,34 @@ Scoring:
 - 0-24: No repair notes or completely irrelevant
 
 ═══ SECTION 3: PICKUP NOTES (0-100) ═══
-The pickup/completion notes should confirm the customer knows their device is ready:
+This section asks ONE thing: did the shop let the customer know the device is ready — or, when the customer could not be reached, did the shop keep trying and write down what happens next?
+(Matt Slade, 2026-12-09: "I don't want to bog down the employee with notes, especially on a busy day.")
 
-A) CUSTOMER CONTACTED: Is the customer aware the device is ready? Look for:
-   - "Called customer, ready for pickup"
-   - "Texted customer repair complete"
-   - "Left voicemail, device is ready"
-   - "Customer VM not setup, auto email sent"
-   EXCEPTION: If customer is waiting in store, returning soon, or was told a specific time and it's within that window, this counts as FULL CREDIT.
+FULL CREDIT (100) when ANY of these is true:
+   - The customer was told the device is ready, by any channel: "Called customer, ready for pickup", "Left a VM, it's RFP" (RFP = ready for pickup), "Emailed customer, ready for pickup", "Customer VM not set up, auto email sent".
+   - The customer was waiting in store, was returning soon, or was told a time and it is within that window.
+   - The customer could NOT be reached, but there are TWO OR MORE documented contact attempts AND a plan of action (e.g. "called again, left message — part being sent back", "holding device, will try again Friday"). Repeated attempts plus a plan is exactly what we want; never mark it down because the customer never answered.
 
-B) CUSTOMER INFORMED OF WORK: Does the customer know what was done and what they're paying for?
+DO NOT DEDUCT for any of these — they are not required in pickup notes:
+   - Not restating the price or what was done. If the price appears anywhere on the ticket (intake notes, items, notes), assume the customer knows it.
+   - No pickup timing ("will pick up tomorrow"). After a voicemail nobody can know it.
+   - Not explaining why a free rework / warranty redo costs nothing.
 
-C) PICKUP TIMING: Any indication of when the customer is picking up? (e.g. "customer picking up today", "will return tomorrow")
+ONE EXCEPTION: if the ticket came in for a DIAGNOSTIC that needed the customer's approval before a price could be given, and nothing on the ticket shows the customer was given or approved a price, take off up to 15 points.
 
 Scoring:
-- 90-100: Customer contacted + informed of what was done + pickup timing noted
-- 70-89: Customer contacted and at least partially informed
-- 50-69: Customer contacted but no detail on what was communicated
-- 25-49: Some indication but unclear if customer actually knows device is ready
-- 0-24: No evidence customer was notified at all
+- 100: Any full-credit case above
+- 85-95: Notified, but the diagnostic-approval exception applies
+- 60-80: ONE contact attempt that did not reach the customer, and no plan of action
+- 25-59: Some indication, but unclear whether the customer knows the device is ready
+- 0-24: No evidence the customer was contacted at all
 
 ═══ SECTION 4: PAYMENT / DOWN PAYMENT (0-100) ═══
 This ONLY applies if parts needed to be ordered. If no parts were ordered, mark "payment_not_applicable": true, score 100, and EXCLUDE from overall score.
 
 Look at ticket items, notes, and transactions for ANY indication a part was ordered, back-ordered, or special-ordered.
+
+FREE REWORK EXCEPTION: If the notes or items show this is a free rework, warranty redo or no-charge repair (e.g. "free rework", "warranty rework", "no charge", "redo under warranty", a $0.00 ticket for our own earlier repair), no payment is expected. Mark "payment_not_applicable": true, score 100, and note "Free rework — no payment expected." Never deduct for the missing payment or for not explaining why the customer does not pay. (Matt Slade, 2026-12-09, ticket 16271176.)
 
 INSURANCE CLAIM EXCEPTION: If the ticket appears to be an insurance claim (look for mentions of "insurance", "claim", "deductible", "Asurion", "warranty claim", carrier names like "Verizon claim", etc. in the notes, items, or ticket type), payment is typically invoiced/paid at a later date. In this case, mark "payment_not_applicable": true, score 100, and note "Insurance claim — payment invoiced separately."
 
