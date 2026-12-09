@@ -1856,11 +1856,28 @@ and give recommendations"*, then *"Yes migration is ran, go"* (that was `migrati
   • ⚠ **Needs `sql/migration_store_ops.sql` pasted.** Until then Store Tasks, store contacts and the new employee
     fields say so (verified on production). After it: assign duties (Alyssa = IM Fishers, Luke = IM Indy, Alec =
     IM Bloomington, Duncan = ARM, per the 11-16 meeting) and type the store phones/emails.
-  • **Waiting on Eric's sign-off, not built:** the **grading-prompt changes** (price only at initial diagnostic
-    unless a diag needs an approved price; 2+ contact attempts + a plan earns pickup credit; "free rework" = no
-    payment deduction) — payroll-sensitive, forward-only, and Matt's two example tickets need numbers; and the
-    **3-month average wage** — recommended from the payroll uploads (`payroll_lines`) rather than ADP stubs,
-    which needs the payroll import to also keep gross pay.
+  • **Grading prompt — SHIPPED 2026-12-09 on Eric's "yes"** (payroll-sensitive, own commit, forward-only).
+    Matt's examples were found in the data rather than asked for: **#16271176** (pickup 30 after 2+ attempts,
+    part sent back 8/29, free rework) and Luke's "called, left a VM, it's RFP" tickets, which scored **72** on
+    pickup every time (16798322, 16739459, 16860764, 16738927…) because the old rubric wanted price, work done
+    and pickup timing restated. New rubric: any ready-for-pickup notification (VM, email, RFP) or customer
+    waiting = 100; 2+ attempts + a plan of action = 100; never deduct for not restating price/work or for no
+    pickup timing; only a diagnostic that needed price approval with no price ever recorded loses up to 15.
+    Free rework / warranty redo / no-charge → payment not applicable. The "Texted customer" example is gone.
+    Tested old vs new on 11 tickets: 16271176 pickup 35 → 95 (overall 41 → 63), the VM tickets 72 → 100,
+    no-contact controls stay 15–25. Existing grades change only when re-graded.
+  • **Average pay — SHIPPED 2026-12-09** (Eric: "compute payroll based on what you have already"). From
+    `payroll_lines` (pay periods ending in the last 92 days), per hour / per week / total, blurred with pay,
+    on Employment and as a Team records column. It is Total Expense — wages + bonuses through payroll +
+    employer taxes — and says so; not a wage rate. Today it covers ONE pay period (Oct 26 – Nov 22, the only
+    one uploaded with per-person lines); re-applying Aug–Oct payroll PDFs would fill it to three. ADP's
+    "Luke Sterling" mapped to Luke Stirling in `PAYROLL_SPELLINGS`. The payroll import is unchanged.
+  • **Employees tab** now opens with **Employment info** for admins (Team records; a click lands on the
+    person's Employment section). Matt had already typed Inventory Manager / Advanced Repair Manager into
+    Position for Alyssa, Luke, Alec and Duncan.
+  • ⚠ **`migration_store_ops.sql` still not applied as of 2026-12-09 evening** — Eric said it was run, but
+    Postgres reports `employee_records.duties` missing and `store_info` / `inventory_reports` /
+    `store_expenses` / both buckets absent. Likely pasted into the wrong project or cut short.
 
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
