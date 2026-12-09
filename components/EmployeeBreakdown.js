@@ -17,6 +17,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { STORES } from "@/lib/constants";
+import StoreBreakdown from "@/components/StoreBreakdown";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 var CATS = [
@@ -379,13 +380,13 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end", justifyContent: "space-between", marginBottom: 18 }}>
         <div>
           <div style={{ color: "var(--text-secondary)", fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase", fontWeight: 700 }}>{monthName(period)}</div>
-          <h2 style={{ color: "var(--text-primary)", fontSize: 22, fontWeight: 800, margin: "4px 0 2px", letterSpacing: "-.01em" }}>Team breakdown</h2>
-          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>Everyone on the roster, the biggest warnings first. Click a person for the full breakdown.</div>
+          <h2 style={{ color: "var(--text-primary)", fontSize: 22, fontWeight: 800, margin: "4px 0 2px", letterSpacing: "-.01em" }}>{view === "stores" ? "Store breakdown" : "Team breakdown"}</h2>
+          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{view === "stores" ? "The three stores side by side: profit, hours, efficiency, phones, reviews and the cash log." : "Everyone on the roster, the biggest warnings first. Click a person for the full breakdown."}</div>
         </div>
         {model && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <div role="tablist" aria-label="View" style={{ display: "flex", background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 999, padding: 3 }}>
-            {[{ id: "cards", label: "Warnings" }, { id: "records", label: "Team records" }].map(function (v) {
+            {[{ id: "cards", label: "Warnings" }, { id: "records", label: "Team records" }, { id: "stores", label: "Stores" }].map(function (v) {
               var on = view === v.id;
               return <button key={v.id} role="tab" aria-selected={on} className="eb-btn eb-chip" onClick={function () { setView(v.id); }} style={{ padding: "7px 14px", borderRadius: 999, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 800, background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "var(--text-secondary)" }}>{v.label}</button>;
             })}
@@ -411,8 +412,9 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
         )}
       </div>
 
-      {model && <EarlyMonth bd={model.bd} period={period} onPeriod={onPeriod} />}
-      {model && <Notices bd={model.bd} hideRecords={view === "records"} />}
+      {view === "stores" && <StoreBreakdown period={period} />}
+      {model && view !== "stores" && <EarlyMonth bd={model.bd} period={period} onPeriod={onPeriod} />}
+      {model && view !== "stores" && <Notices bd={model.bd} hideRecords={view === "records"} />}
 
       {st.error && !model && <ErrorBox text={st.error} onRetry={st.reload} />}
       {st.loading && !model && <BoardSkeleton />}
@@ -623,9 +625,9 @@ function DrawerSkeleton() {
   );
 }
 
-function Section({ title, sub, children, delay, right }) {
+function Section({ title, sub, children, delay, right, id }) {
   return (
-    <section className="eb-section" style={{ animationDelay: (delay || 0) + "ms", marginTop: 26 }}>
+    <section id={id} className="eb-section" style={{ animationDelay: (delay || 0) + "ms", marginTop: 26, scrollMarginTop: 70 }}>
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
         <div>
           <h3 style={{ margin: 0, color: "var(--text-primary)", fontSize: 15, fontWeight: 800, letterSpacing: "-.005em" }}>{title}</h3>
@@ -654,6 +656,9 @@ function PersonDetail({ p, model, period, reload }) {
             {p.role && <span>{p.role}</span>}
             {!raw.bonus_eligible && <span style={{ padding: "3px 10px", borderRadius: 999, background: "var(--bg-card)", border: "1px solid var(--border)" }}>Salaried</span>}
             <span style={{ padding: "3px 10px", borderRadius: 999, background: tint(lv.color, 14), color: lv.color, fontWeight: 800 }}>{lv.label}</span>
+            {((raw.record && raw.record.duties) || []).map(function (d) { return <Pill key={d} color={DUTY_COLOR[d] || "var(--cyan)"}>{DUTY_LABEL[d] || d}</Pill>; })}
+            <button className="eb-btn" onClick={function () { var el = document.getElementById("eb-employment"); if (el) el.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" }); }}
+              style={{ padding: "3px 11px", borderRadius: 999, border: "1px solid " + tint("var(--purple)", 45), background: tint("var(--purple)", 10), color: "var(--purple)", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>Employment info ↓</button>
           </div>
           <TenureLine p={p} bd={bd} />
         </div>
@@ -786,34 +791,83 @@ function TenureLine({ p, bd }) {
   );
 }
 
+var DUTY_LABEL = { advanced_repair_manager: "Advanced Repair Manager", inventory_manager: "Inventory Manager" };
+var DUTY_COLOR = { advanced_repair_manager: "var(--purple)", inventory_manager: "var(--cyan)" };
+function fileToB64(file) {
+  return new Promise(function (res, rej) {
+    var fr = new FileReader();
+    fr.onload = function () { var s = String(fr.result); res({ data: s.slice(s.indexOf(",") + 1), media_type: file.type || "application/pdf", name: file.name }); };
+    fr.onerror = function () { rej(new Error("Could not read the file.")); };
+    fr.readAsDataURL(file);
+  });
+}
+function SubHead({ children }) {
+  return <div style={{ gridColumn: "1 / -1", marginTop: 6, color: "var(--text-primary)", fontSize: 12.5, fontWeight: 800, borderTop: "1px solid var(--border-light)", paddingTop: 12 }}>{children}</div>;
+}
+
 function Employment({ p, bd, reload }) {
   var auth = useAuth();
   var r = p.raw.record || {};
+  var opsOff = bd.ops_fields_unavailable;
   var [editing, setEditing] = useState(false);
   var [showPay, setShowPay] = useState(false);
   var [form, setForm] = useState(null);
   var [busy, setBusy] = useState(false);
   var [err, setErr] = useState(null);
+  var [letterBusy, setLetterBusy] = useState(false);
+  var [letterMsg, setLetterMsg] = useState(null);
+  var fileRef = useRef(null);
   function start() {
-    setForm({
+    var f = {
       position: r.position || p.role || "", original_position: r.original_position || "",
       promoted_on: r.promoted_on || "", start_date: r.start_date || "",
       pay_type: r.pay_type || "hourly", pay_rate: r.pay_rate == null ? "" : String(r.pay_rate), notes: r.notes || "",
+    };
+    if (!opsOff) Object.assign(f, {
+      duties: (r.duties || []).slice(), home_store: r.home_store || p.store || "",
+      last_raise_on: r.last_raise_on || "", last_raise_amount: r.last_raise_amount == null ? "" : String(r.last_raise_amount),
+      health_care: r.health_care || "", pto: r.pto || "", work_email: r.work_email || "",
+      emergency_name: r.emergency_name || "", emergency_relation: r.emergency_relation || "", emergency_phone: r.emergency_phone || "",
     });
-    setErr(null); setEditing(true);
+    setForm(f); setErr(null); setEditing(true);
   }
   function set(k, v) { setForm(Object.assign({}, form, (function () { var o = {}; o[k] = v; return o; })())); }
+  function toggleDuty(d) {
+    var cur = form.duties || [];
+    set("duties", cur.indexOf(d) >= 0 ? cur.filter(function (x) { return x !== d; }) : cur.concat([d]));
+  }
   async function save() {
     setBusy(true); setErr(null);
     try { await post(auth, { action: "set_record", name: p.name, record: form }); setEditing(false); reload(); }
     catch (e) { setErr(e.message); }
     setBusy(false);
   }
+  async function uploadLetter(file) {
+    if (!file) return;
+    setLetterBusy(true); setLetterMsg(null);
+    try {
+      var b = await fileToB64(file);
+      var j = await post(auth, { action: "offer_letter", name: p.name, file: b });
+      setLetterMsg(j.responsibilities_error ? { bad: true, text: j.responsibilities_error } : { text: "Saved. Responsibilities read from the letter." });
+      reload();
+    } catch (e) { setLetterMsg({ bad: true, text: e.message }); }
+    setLetterBusy(false);
+    if (fileRef.current) fileRef.current.value = "";
+  }
   var pay = payLabel(r);
   var promoted = r.promoted_on && r.original_position;
+  var btn = { padding: "7px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-card)", color: "var(--cyan)", fontWeight: 800, fontSize: 12, cursor: "pointer" };
   var right = !bd.records_unavailable && !editing ? (
-    <button className="eb-btn" onClick={start} style={{ padding: "7px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-card)", color: "var(--cyan)", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>{p.raw.record ? "Edit" : "＋ Add details"}</button>
+    <button className="eb-btn" onClick={start} style={btn}>{p.raw.record ? "Edit" : "＋ Add details"}</button>
   ) : null;
+  function blurred(v, size) {
+    return (
+      <button className="eb-btn" onClick={function () { setShowPay(!showPay); }} aria-label={showPay ? "Hide pay" : "Show pay"}
+        style={{ display: "block", marginTop: 6, padding: 0, border: "none", background: "none", cursor: "pointer", color: "var(--text-primary)", fontFamily: "inherit", fontSize: size || 18, fontWeight: 800, filter: showPay ? "none" : "blur(7px)", transition: "filter .25s", userSelect: showPay ? "auto" : "none", textAlign: "left" }}>{v}</button>
+    );
+  }
+  var tile = { background: "var(--bg-card)", borderRadius: 14, padding: "14px 14px 12px", border: "1px solid var(--border-light)" };
+  var tileLabel = { color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" };
 
   var body;
   if (bd.records_unavailable) {
@@ -827,6 +881,28 @@ function Employment({ p, bd, reload }) {
           <Field label="Start date"><input style={inputStyle} type="date" max={today} value={form.start_date} onChange={function (e) { set("start_date", e.target.value); }} /></Field>
           <Field label="Hired as" hint="Their original position, if it's changed"><input style={inputStyle} value={form.original_position} onChange={function (e) { set("original_position", e.target.value); }} placeholder="e.g. Device Professional" /></Field>
           <Field label="Promoted on" hint="When they moved off the original position"><input style={inputStyle} type="date" max={today} value={form.promoted_on} onChange={function (e) { set("promoted_on", e.target.value); }} /></Field>
+          {!opsOff && (
+            <div style={{ gridColumn: "1 / -1" }}>
+              <span style={labelStyle}>Duties</span>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {Object.keys(DUTY_LABEL).map(function (d) {
+                  var on = (form.duties || []).indexOf(d) >= 0;
+                  return <button key={d} type="button" role="checkbox" aria-checked={on} className="eb-btn" onClick={function () { toggleDuty(d); }}
+                    style={{ padding: "7px 13px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 700, border: "1px solid " + (on ? DUTY_COLOR[d] : "var(--border)"), background: on ? tint(DUTY_COLOR[d], 18) : "transparent", color: on ? DUTY_COLOR[d] : "var(--text-secondary)" }}>{on ? "✓ " : ""}{DUTY_LABEL[d]}</button>;
+                })}
+              </div>
+              <span style={{ display: "block", color: "var(--text-muted)", fontSize: 11, marginTop: 5 }}>On top of their position. An Inventory Manager files their home store's damage &amp; shrinkage report every two weeks and logs its expenses; the Advanced Repair Manager approves expenses over budget.</span>
+            </div>
+          )}
+          {!opsOff && <Field label="Home store" hint="Which store their inventory duties cover">
+            <select style={inputStyle} value={form.home_store} onChange={function (e) { set("home_store", e.target.value); }}>
+              <option value="">Not set</option>
+              {["fishers", "bloomington", "indianapolis"].map(function (s) { return <option key={s} value={s}>{storeShort(s)}</option>; })}
+            </select>
+          </Field>}
+          {!opsOff && <Field label="Work email"><input style={inputStyle} type="email" value={form.work_email} onChange={function (e) { set("work_email", e.target.value); }} placeholder="name@cpr-stores.com" /></Field>}
+
+          <SubHead>Pay</SubHead>
           <Field label="Gross pay">
             <div style={{ display: "flex", gap: 8 }}>
               <input style={Object.assign({}, inputStyle, { flex: 1 })} inputMode="decimal" value={form.pay_rate} onChange={function (e) { set("pay_rate", e.target.value); }} placeholder={form.pay_type === "salary" ? "per year" : "per hour"} />
@@ -838,8 +914,31 @@ function Employment({ p, bd, reload }) {
               </div>
             </div>
           </Field>
-          <Field label="Notes"><input style={inputStyle} value={form.notes} onChange={function (e) { set("notes", e.target.value); }} placeholder="Optional" /></Field>
+          {!opsOff ? (
+            <Field label="Last raise" hint="Date, and how much it went up by">
+              <div style={{ display: "flex", gap: 8 }}>
+                <input style={Object.assign({}, inputStyle, { flex: 1.2 })} type="date" max={today} value={form.last_raise_on} onChange={function (e) { set("last_raise_on", e.target.value); }} />
+                <input style={Object.assign({}, inputStyle, { flex: 1 })} inputMode="decimal" value={form.last_raise_amount} onChange={function (e) { set("last_raise_amount", e.target.value); }} placeholder={form.pay_type === "salary" ? "$ / year" : "$ / hour"} />
+              </div>
+            </Field>
+          ) : <div />}
+
+          {!opsOff && <SubHead>Benefits</SubHead>}
+          {!opsOff && <Field label="Health care offered"><input style={inputStyle} value={form.health_care} onChange={function (e) { set("health_care", e.target.value); }} placeholder="e.g. Offered, declined · or None" /></Field>}
+          {!opsOff && <Field label="PTO offered"><input style={inputStyle} value={form.pto} onChange={function (e) { set("pto", e.target.value); }} placeholder="e.g. 5 days a year" /></Field>}
+
+          {!opsOff && <SubHead>Emergency contact</SubHead>}
+          {!opsOff && <Field label="Name"><input style={inputStyle} value={form.emergency_name} onChange={function (e) { set("emergency_name", e.target.value); }} /></Field>}
+          {!opsOff && <Field label="Phone · relationship">
+            <div style={{ display: "flex", gap: 8 }}>
+              <input style={Object.assign({}, inputStyle, { flex: 1.2 })} inputMode="tel" value={form.emergency_phone} onChange={function (e) { set("emergency_phone", e.target.value); }} placeholder="Phone" />
+              <input style={Object.assign({}, inputStyle, { flex: 1 })} value={form.emergency_relation} onChange={function (e) { set("emergency_relation", e.target.value); }} placeholder="e.g. Mother" />
+            </div>
+          </Field>}
+
+          <div style={{ gridColumn: "1 / -1" }}><Field label="Notes"><input style={inputStyle} value={form.notes} onChange={function (e) { set("notes", e.target.value); }} placeholder="Optional" /></Field></div>
         </div>
+        {opsOff && <div style={{ marginTop: 12, color: "var(--text-secondary)", fontSize: 12 }}>{opsOff}</div>}
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 16, flexWrap: "wrap" }}>
           <button className="eb-btn" onClick={save} disabled={busy} style={{ padding: "9px 18px", borderRadius: 10, border: "none", background: "var(--purple)", color: "#fff", fontWeight: 800, fontSize: 13, cursor: busy ? "wait" : "pointer" }}>{busy ? "Saving…" : "Save"}</button>
           <button className="eb-btn" onClick={function () { setEditing(false); setErr(null); }} style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", fontSize: 13, cursor: "pointer" }}>Cancel</button>
@@ -850,25 +949,98 @@ function Employment({ p, bd, reload }) {
   } else if (!p.raw.record) {
     body = <div style={{ padding: "16px 18px", borderRadius: 14, background: "var(--bg-card)", border: "1px dashed var(--border)", color: "var(--text-secondary)", fontSize: 13 }}>Nothing recorded yet. Add their position, start date and pay.</div>;
   } else {
+    var duties = r.duties || [];
+    var resp = r.responsibilities && Array.isArray(r.responsibilities.items) ? r.responsibilities : null;
     body = (
-      <div className="eb-grid4" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
-        <Info label="Position" value={r.position || "Not set"} muted={!r.position} />
-        <Info label="Hired as" value={r.original_position || r.position || "Not set"} muted={!(r.original_position || r.position)}
-          note={promoted ? "Promoted " + longDay(r.promoted_on) + (r.start_date ? " · after " + Math.max(0, monthsBetween(r.start_date, r.promoted_on)) + " months" : "") : (r.original_position ? "Promotion date not set" : null)} />
-        <Info label="Started" value={r.start_date ? longDay(r.start_date) : "Not set"} muted={!r.start_date} note={r.start_date ? tenure(r.start_date, bd.today) + " with the company" : null} />
-        <div className="eb-section" style={{ background: "var(--bg-card)", borderRadius: 14, padding: "14px 14px 12px", border: "1px solid var(--border-light)" }}>
-          <div style={{ color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" }}>Gross pay</div>
-          {pay ? (
-            <button className="eb-btn" onClick={function () { setShowPay(!showPay); }} aria-label={showPay ? "Hide pay" : "Show pay"}
-              style={{ display: "block", marginTop: 6, padding: 0, border: "none", background: "none", cursor: "pointer", color: "var(--text-primary)", fontFamily: "inherit", fontSize: 18, fontWeight: 800, filter: showPay ? "none" : "blur(7px)", transition: "filter .25s", userSelect: showPay ? "auto" : "none" }}>{pay}</button>
-          ) : <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 6 }}>Not set</div>}
-          {pay && <div style={{ color: "var(--text-muted)", fontSize: 10.5, marginTop: 6 }}>{showPay ? "Click to hide" : "Hidden — click to show"}</div>}
+      <div style={{ display: "grid", gap: 10 }}>
+        <div className="eb-grid4" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+          <Info label="Position" value={r.position || "Not set"} muted={!r.position} />
+          <Info label="Hired as" value={r.original_position || r.position || "Not set"} muted={!(r.original_position || r.position)}
+            note={promoted ? "Promoted " + longDay(r.promoted_on) + (r.start_date ? " · after " + Math.max(0, monthsBetween(r.start_date, r.promoted_on)) + " months" : "") : (r.original_position ? "Promotion date not set" : null)} />
+          <Info label="Started" value={r.start_date ? longDay(r.start_date) : "Not set"} muted={!r.start_date} note={r.start_date ? tenure(r.start_date, bd.today) + " with the company" : null} />
+          <div className="eb-section" style={tile}>
+            <div style={tileLabel}>Gross pay</div>
+            {pay ? blurred(pay) : <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 6 }}>Not set</div>}
+            {pay && <div style={{ color: "var(--text-muted)", fontSize: 10.5, marginTop: 6 }}>{showPay ? "Click to hide" : "Hidden — click to show"}</div>}
+          </div>
         </div>
+        {opsOff ? (
+          <div style={{ padding: "12px 14px", borderRadius: 12, background: tint("var(--cyan)", 8), border: "1px solid " + tint("var(--cyan)", 30), color: "var(--text-body)", fontSize: 12.5 }}>{opsOff}</div>
+        ) : (
+          <>
+            <div className="eb-grid4" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+              <div className="eb-section" style={tile}>
+                <div style={tileLabel}>Duties</div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                  {duties.length ? duties.map(function (d) { return <Pill key={d} color={DUTY_COLOR[d] || "var(--cyan)"}>{DUTY_LABEL[d] || d}</Pill>; }) : <span style={{ color: "var(--text-muted)", fontSize: 13 }}>None</span>}
+                </div>
+              </div>
+              <Info label="Home store" value={r.home_store ? storeShort(r.home_store) : "Not set"} muted={!r.home_store} note={!r.home_store && p.store ? "Roster store is " + storeShort(p.store) : null} />
+              <div className="eb-section" style={tile}>
+                <div style={tileLabel}>Last raise</div>
+                {r.last_raise_on ? (
+                  <>
+                    <div style={{ color: "var(--text-primary)", fontSize: 16, fontWeight: 800, marginTop: 6 }}>{longDay(r.last_raise_on)}</div>
+                    <div style={{ color: "var(--text-secondary)", fontSize: 11.5, marginTop: 4 }}>{monthsBetween(r.last_raise_on, bd.today)} months ago{r.last_raise_amount != null ? " · " : ""}{r.last_raise_amount != null ? <span style={{ filter: showPay ? "none" : "blur(6px)", transition: "filter .25s", cursor: "pointer" }} onClick={function () { setShowPay(!showPay); }}>+{money(Number(r.last_raise_amount), r.pay_type === "salary" ? 0 : 2)}</span> : null}</div>
+                  </>
+                ) : <div style={{ color: "var(--text-muted)", fontSize: 16, fontWeight: 800, marginTop: 6 }}>Not recorded</div>}
+              </div>
+              <Info label="Work email" value={r.work_email ? <a href={"mailto:" + r.work_email} style={{ color: "var(--cyan)", fontSize: 13.5, wordBreak: "break-all" }}>{r.work_email}</a> : "Not set"} muted={!r.work_email} />
+            </div>
+            <div className="eb-grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div className="eb-section" style={tile}>
+                <div style={tileLabel}>Benefits</div>
+                <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", marginTop: 8, fontSize: 13 }}>
+                  <span style={{ color: "var(--text-secondary)" }}>Health care</span><span style={{ color: r.health_care ? "var(--text-primary)" : "var(--text-muted)", fontWeight: 700 }}>{r.health_care || "Not recorded"}</span>
+                  <span style={{ color: "var(--text-secondary)" }}>PTO</span><span style={{ color: r.pto ? "var(--text-primary)" : "var(--text-muted)", fontWeight: 700 }}>{r.pto || "Not recorded"}</span>
+                </div>
+              </div>
+              <div className="eb-section" style={tile}>
+                <div style={tileLabel}>Emergency contact</div>
+                {r.emergency_name || r.emergency_phone ? (
+                  <div style={{ marginTop: 8, fontSize: 13 }}>
+                    <div style={{ color: "var(--text-primary)", fontWeight: 800 }}>{r.emergency_name || "—"}{r.emergency_relation ? <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}> · {r.emergency_relation}</span> : null}</div>
+                    {r.emergency_phone && <a href={"tel:" + r.emergency_phone} style={{ color: "var(--cyan)", fontWeight: 700, display: "inline-block", marginTop: 4 }}>{r.emergency_phone}</a>}
+                  </div>
+                ) : <div style={{ color: "var(--text-muted)", fontSize: 13, marginTop: 8 }}>Not recorded</div>}
+              </div>
+            </div>
+            <div className="eb-section" style={tile}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <div>
+                  <div style={tileLabel}>Offer letter &amp; responsibilities</div>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 11.5, marginTop: 4 }}>
+                    {r.offer_letter_path
+                      ? <>On file{r.offer_letter_at ? " since " + longDay(String(r.offer_letter_at).slice(0, 10)) : ""} · {r.offer_letter_url ? <a href={r.offer_letter_url} target="_blank" rel="noreferrer" style={{ color: "var(--cyan)", fontWeight: 700 }}>Open {r.offer_letter_name || "the letter"}</a> : "link unavailable"}</>
+                      : "No offer letter uploaded. Upload a PDF or a photo; the responsibilities are read from it (pay terms are not)."}
+                  </div>
+                </div>
+                <label className="eb-btn" style={Object.assign({}, btn, { display: "inline-block", opacity: letterBusy ? 0.6 : 1, cursor: letterBusy ? "wait" : "pointer" })}>
+                  {letterBusy ? "Reading the letter…" : r.offer_letter_path ? "Replace letter" : "＋ Upload offer letter"}
+                  <input ref={fileRef} type="file" accept="application/pdf,image/*" disabled={letterBusy} style={{ display: "none" }} onChange={function (e) { uploadLetter(e.target.files && e.target.files[0]); }} />
+                </label>
+              </div>
+              {letterMsg && <div role={letterMsg.bad ? "alert" : "status"} style={{ marginTop: 8, fontSize: 12.5, color: letterMsg.bad ? "var(--red)" : "var(--green)" }}>{letterMsg.text}</div>}
+              {resp && (
+                resp.items.length ? (
+                  <ul style={{ margin: "12px 0 0", padding: 0, listStyle: "none", display: "grid", gap: 6 }}>
+                    {resp.items.map(function (t, i) {
+                      return <li key={i} style={{ display: "flex", gap: 9, fontSize: 13, color: "var(--text-body)", lineHeight: 1.45, animation: "eb-rise .35s both", animationDelay: (i * 35) + "ms" }}><span aria-hidden="true" style={{ color: "var(--purple)", fontWeight: 900 }}>›</span><span>{t}</span></li>;
+                    })}
+                  </ul>
+                ) : <div style={{ marginTop: 10, color: "var(--text-secondary)", fontSize: 12.5 }}>The letter on file does not list any responsibilities.</div>
+              )}
+              {resp && resp.position && r.position && resp.position.toLowerCase() !== String(r.position).toLowerCase() && (
+                <div style={{ marginTop: 10, color: "var(--orange)", fontSize: 12 }}>The letter offers “{resp.position}”; the record says “{r.position}”.</div>
+              )}
+            </div>
+          </>
+        )}
       </div>
     );
   }
   return (
-    <Section title="Employment" sub={r.updated_by ? "Last updated by " + r.updated_by + " · " + new Date(r.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Position, promotion, start date and pay. Admins only; never sent to the AI."} delay={340} right={right}>
+    <Section id="eb-employment" title="Employment" sub={r.updated_by ? "Last updated by " + r.updated_by + " · " + new Date(r.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Position, duties, pay, benefits and contacts. Admins only; never sent to the AI."} delay={340} right={right}>
       {body}
       {!editing && r.notes ? <div style={{ marginTop: 10, color: "var(--text-body)", fontSize: 12.5 }}>{r.notes}</div> : null}
     </Section>
@@ -1000,7 +1172,7 @@ function TeamRecords({ model, list, onOpen }) {
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontVariantNumeric: "tabular-nums" }}>
           <thead><tr>
-            {["Employee", "Position", "Hired as", "Promoted", "Started", "Tenure", "Gross pay", "Marks · 12 mo"].map(function (h) { return <th key={h} style={th}>{h}</th>; })}
+            {["Employee", "Position", "Duties", "Hired as", "Promoted", "Started", "Tenure", "Gross pay", "Last raise", "Marks · 12 mo"].map(function (h) { return <th key={h} style={th}>{h}</th>; })}
           </tr></thead>
           <tbody>
             {list.map(function (p) {
@@ -1012,11 +1184,13 @@ function TeamRecords({ model, list, onOpen }) {
                 <tr key={p.name} className="eb-row" onClick={function () { onOpen(p.name); }} style={{ cursor: "pointer" }}>
                   <td style={td}><div style={{ display: "flex", alignItems: "center", gap: 10 }}><Avatar name={p.name} store={p.store} size={30} /><div><div style={{ color: "var(--text-primary)", fontWeight: 800 }}>{p.name}</div><div style={{ color: storeOf(p.store).color, fontSize: 11, fontWeight: 700 }}>{storeShort(p.store)}</div></div></div></td>
                   <td style={td}>{r.position || <span style={{ color: "var(--text-muted)" }}>{p.role || "—"}</span>}</td>
+                  <td style={td}>{(r.duties || []).length ? <div style={{ display: "flex", gap: 4 }}>{r.duties.map(function (d) { return <Pill key={d} color={DUTY_COLOR[d] || "var(--cyan)"}>{(DUTY_LABEL[d] || d).replace("Advanced Repair Manager", "ARM")}</Pill>; })}</div> : "—"}</td>
                   <td style={td}>{r.original_position || "—"}</td>
                   <td style={td}>{r.promoted_on ? longDay(r.promoted_on) : "—"}</td>
                   <td style={td}>{r.start_date ? longDay(r.start_date) : <span style={{ color: "var(--orange)" }}>Not set</span>}</td>
                   <td style={td}>{r.start_date ? tenure(r.start_date, bd.today) : "—"}</td>
                   <td style={Object.assign({}, td, { fontWeight: 700, color: "var(--text-primary)" })}>{pay ? <span style={{ filter: showPay ? "none" : "blur(6px)", transition: "filter .25s" }}>{pay}</span> : "—"}</td>
+                  <td style={td}>{r.last_raise_on ? longDay(r.last_raise_on) : "—"}</td>
                   <td style={td}>{recent.length ? <Pill color={LEVELS[LEVEL_ORDER[top]].color}>{recent.length} · {LEVELS[LEVEL_ORDER[top]].label}</Pill> : <span style={{ color: "var(--green)", fontWeight: 700 }}>None</span>}</td>
                 </tr>
               );

@@ -15,6 +15,8 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { AI_MODEL, storeKeyFromName } from "@/lib/constants";
+import { supabase } from "@/lib/supabase";
+import { callerDuties } from "@/lib/duties-server";
 
 export const maxDuration = 60;
 
@@ -69,9 +71,18 @@ Rules:
 
 export async function POST(request) {
   // Matt reconciles this each month, so manager is enough (open item 14 —
-  // "grant Matt edit permission on controllable expenses").
-  var gate = await requireAuth(request, { requiredRoles: ["admin", "manager"] });
+  // "grant Matt edit permission on controllable expenses"). From 2026-12-09 the
+  // store Inventory Managers and the Advanced Repair Manager read it too (their
+  // bi-weekly report, store-ops route); those can be employee logins, so the
+  // duty is checked after sign-in. This route only reads -- nothing is saved here.
+  var gate = await requireAuth(request, { requiredRoles: ["admin", "manager", "employee"] });
   if (!gate.authorized) return gate.response;
+  if (gate.result.role === "employee") {
+    var who = await callerDuties(supabase, gate.result);
+    if (!who.duties.some(function(d) { return d === "inventory_manager" || d === "advanced_repair_manager"; })) {
+      return json({ success: false, error: "Managers, Inventory Managers and the Advanced Repair Manager only." }, 403);
+    }
+  }
 
   try {
     var body = await request.json();

@@ -28,6 +28,13 @@
 // GET  ?period=YYYY-MM
 // POST { action: "set_record", name, record: {position, original_position, promoted_on,
 //        start_date, pay_type, pay_rate, notes} }
+//        From sql/migration_store_ops.sql (Matt, 2026-12-09) also: duties[], last_raise_on,
+//        last_raise_amount, health_care, pto, work_email, home_store, emergency_name,
+//        emergency_phone, emergency_relation. Each is written only when the request
+//        carries it, so a form that predates a field never blanks it.
+// POST { action: "offer_letter", name, file:{data, media_type, name} } -> stored in the
+//        private employee-docs bucket; the responsibilities are read from it by the AI.
+//        The prompt asks for duties only -- pay terms in the letter are not extracted.
 // POST { action: "add_mark", name, mark: {mark_date, level, reason, note} }
 // POST { action: "remove_mark", id }
 // POST { action: "overview", name, period, facts }   -> AI write-up of facts
@@ -41,6 +48,7 @@ import { buildAttendance, localDay, LATE_AFTER_MIN } from "@/lib/attendance";
 import { holidaysFor } from "@/lib/store-closures";
 import { creditRowsFor, storeGainsByMonth, dedupeListings } from "@/lib/review-bonus";
 import { loadCreditDecisions } from "@/lib/review-decisions";
+import { DUTY_KEYS } from "@/lib/store-ops";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +60,9 @@ var ATTENDANCE_WINDOWS = [30, 60, 90];
 var CLOSEOUT_COUNT_FROM = "2026-12-03";
 var RECORDS_MIGRATION = "sql/migration_employee_records.sql";
 var MARK_LEVELS = ["coaching", "verbal", "written", "final"];
+var OPS_MIGRATION = "sql/migration_store_ops.sql";
+var DOCS_BUCKET = "employee-docs";
+function missingCol(e) { return e && (e.code === "42703" || e.code === "PGRST204" || /column .* does not exist|Could not find the '.*' column/i.test(e.message || "")); }
 
 // NOTES: PRESENT OR ABSENT (Matt, 2026-12-08: "this flagging system should only
 // flag in the absence of any post-repair notes on a ticket ... Note grading should
@@ -135,13 +146,22 @@ export async function GET(request) {
     var map = buildResolver(roster).map;
 
     // ── employee records + disciplinary marks (new tables: a missing one degrades) ──
-    var recordsUnavailable = null, recBy = {}, marksBy = {};
+    var recordsUnavailable = null, recBy = {}, marksBy = {}, opsFieldsUnavailable = null;
     var rec = await supabase.from("employee_records").select("*");
     if (rec.error) {
       if (!isMissingTable(rec.error)) throw new Error("employee_records: " + rec.error.message);
       recordsUnavailable = "Run " + RECORDS_MIGRATION + " in Supabase to turn on employee records and disciplinary marks.";
     } else {
       (rec.data || []).forEach(function (r) { recBy[r.employee] = r; });
+      // Offer letters sit in a private bucket: a one-hour link per request.
+      for (var oi = 0; oi < (rec.data || []).length; oi++) {
+        var orow = rec.data[oi];
+        if (!orow.offer_letter_path) continue;
+        var su = await supabase.storage.from(DOCS_BUCKET).createSignedUrl(orow.offer_letter_path, 3600);
+        orow.offer_letter_url = su.data ? su.data.signedUrl : null;
+      }
+      opsFieldsUnavailable = (rec.data || []).length > 0 && !("duties" in rec.data[0])
+        ? "Run " + OPS_MIGRATION + " in Supabase to turn on duties, benefits, emergency contact and offer letters." : null;
       var mk = await supabase.from("employee_discipline").select("*").order("mark_date", { ascending: false }).order("id", { ascending: false });
       if (mk.error) {
         if (!isMissingTable(mk.error)) throw new Error("employee_discipline: " + mk.error.message);
@@ -362,7 +382,8 @@ export async function GET(request) {
       rules: { notes_window_days: NOTES_WINDOW, late_after_min: LATE_AFTER_MIN, attendance_windows: ATTENDANCE_WINDOWS, closeouts_counted_from: CLOSEOUT_COUNT_FROM, mark_levels: MARK_LEVELS },
       gp_rate_window: { from: mStart, to: rateEnd < mStart ? null : rateEnd },
       accessories_imported_at: accImportedAt, accessories_unresolved_rows: accUnresolved,
-      records_unavailable: recordsUnavailable,
+      records_unavailable: recordsUnavailable, ops_fields_unavailable: opsFieldsUnavailable,
+      duty_keys: DUTY_KEYS,
       attendance_error: attendanceError, reviews_error: reviewsError, closeouts_unavailable: closeoutsUnavailable,
       people: out,
     });
@@ -413,9 +434,99 @@ export async function POST(request) {
         notes: text(r.notes, 1000), updated_by: who, updated_at: new Date().toISOString(),
       };
       if (row.promoted_on && row.start_date && row.promoted_on < row.start_date) return json({ success: false, error: "Promotion date is before the start date." }, 400);
+      // Store-ops fields: written only when sent.
+      function has(k) { return Object.prototype.hasOwnProperty.call(r, k); }
+      if (has("duties")) {
+        var duties = Array.isArray(r.duties) ? r.duties.map(String) : [];
+        var bad = duties.filter(function (d) { return DUTY_KEYS.indexOf(d) < 0; });
+        if (bad.length) return json({ success: false, error: "Unknown duty: " + bad.join(", ") }, 400);
+        row.duties = duties.filter(function (d, i) { return duties.indexOf(d) === i; });
+      }
+      if (has("last_raise_on")) row.last_raise_on = day(r.last_raise_on, "Last raise date");
+      if (has("last_raise_amount")) {
+        var ra = r.last_raise_amount == null || r.last_raise_amount === "" ? null : Number(String(r.last_raise_amount).replace(/[$,\s]/g, ""));
+        if (ra != null && !(ra >= 0 && isFinite(ra))) return json({ success: false, error: "Raise must be a number." }, 400);
+        row.last_raise_amount = ra == null ? null : Math.round(ra * 100) / 100;
+      }
+      if (has("health_care")) row.health_care = text(r.health_care, 200);
+      if (has("pto")) row.pto = text(r.pto, 200);
+      if (has("work_email")) {
+        var we = text(r.work_email, 120);
+        if (we && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(we)) return json({ success: false, error: "That work email does not look right." }, 400);
+        row.work_email = we;
+      }
+      if (has("home_store")) {
+        var hs = text(r.home_store, 20);
+        if (hs && STORES.indexOf(hs) < 0) return json({ success: false, error: "Home store must be Fishers, Bloomington or Indianapolis." }, 400);
+        row.home_store = hs;
+      }
+      if (has("emergency_name")) row.emergency_name = text(r.emergency_name, 120);
+      if (has("emergency_phone")) row.emergency_phone = text(r.emergency_phone, 40);
+      if (has("emergency_relation")) row.emergency_relation = text(r.emergency_relation, 60);
+      if (row.last_raise_on && row.start_date && row.last_raise_on < row.start_date) return json({ success: false, error: "Last raise is before the start date." }, 400);
       var up = await supabase.from("employee_records").upsert(row, { onConflict: "employee" }).select("*").single();
-      if (up.error) { if (isMissingTable(up.error)) return missing(); throw new Error(up.error.message); }
+      if (up.error) {
+        if (isMissingTable(up.error)) return missing();
+        if (missingCol(up.error)) return json({ success: false, error: "Run " + OPS_MIGRATION + " in Supabase first -- the new employee fields are not there yet." }, 503);
+        throw new Error(up.error.message);
+      }
       return json({ success: true, record: up.data });
+    }
+
+    if (body.action === "offer_letter") {
+      var oname = String(body.name || "").trim();
+      if (!oname || !(await onRoster(oname))) return json({ success: false, error: "No active roster row named " + oname }, 404);
+      var f = body.file || {};
+      if (!f.data) return json({ success: false, error: "Attach the offer letter (PDF or image)." }, 400);
+      var mt = f.media_type || "application/pdf";
+      if (!/pdf|png|jpe?g|webp/.test(mt)) return json({ success: false, error: "The offer letter must be a PDF or an image." }, 400);
+      var buf = Buffer.from(f.data, "base64");
+      if (buf.length > 10 * 1024 * 1024) return json({ success: false, error: "The file is over 10 MB." }, 400);
+      var ext = /pdf/.test(mt) ? "pdf" : /jpe?g/.test(mt) ? "jpg" : /webp/.test(mt) ? "webp" : "png";
+      var path = oname.replace(/[^A-Za-z0-9]+/g, "-") + "/offer-letter-" + Date.now() + "." + ext;
+      var upl = await supabase.storage.from(DOCS_BUCKET).upload(path, buf, { contentType: mt, upsert: false });
+      if (upl.error) {
+        if (/bucket not found/i.test(upl.error.message || "")) return json({ success: false, error: "Run " + OPS_MIGRATION + " in Supabase first -- the employee-docs storage bucket is not there yet." }, 503);
+        throw new Error("Could not store the offer letter: " + upl.error.message);
+      }
+      // Responsibilities, read by the AI. Duties only: the prompt does not ask for
+      // pay, and the answer is checked to be a list of short strings.
+      var resp = null, respError = null;
+      var apiKey = process.env.ANTHROPIC_API_KEY;
+      if (!apiKey) respError = "Anthropic API key not configured";
+      else {
+        var partDoc = /pdf/.test(mt)
+          ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: f.data } }
+          : { type: "image", source: { type: "base64", media_type: mt, data: f.data } };
+        var ask = 'This is an employment offer letter. List the job responsibilities and duties it describes, as short plain statements an employee could check their work against. Do NOT include pay, wages, bonuses, benefits, schedule or start date. Return ONLY JSON, no markdown: {"position": "the job title it offers, or null", "responsibilities": ["...", "..."]}. If the letter lists no responsibilities, return an empty list -- do not invent any.';
+        var ar = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+          body: JSON.stringify({ model: AI_MODEL, max_tokens: 1500, messages: [{ role: "user", content: [partDoc, { type: "text", text: ask }] }] }),
+        });
+        if (!ar.ok) { var aet = await ar.text(); console.error("[employee-breakdown] offer letter read", ar.status, aet.slice(0, 300)); respError = "The letter was saved, but reading it failed (" + ar.status + ")."; }
+        else {
+          var aj = await ar.json();
+          var at = (aj.content || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("").trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+          try {
+            var px = JSON.parse(at);
+            var respItems = (Array.isArray(px.responsibilities) ? px.responsibilities : []).filter(function (x) { return typeof x === "string" && x.trim(); }).map(function (x) { return x.trim().slice(0, 300); }).slice(0, 40);
+            resp = { position: typeof px.position === "string" ? px.position.slice(0, 120) : null, items: respItems };
+          } catch (e) { respError = "The letter was saved, but its responsibilities could not be read."; }
+        }
+      }
+      var orow2 = { employee: oname, offer_letter_path: path, offer_letter_name: text(f.name, 160), offer_letter_at: new Date().toISOString(), updated_by: who, updated_at: new Date().toISOString() };
+      if (resp) { orow2.responsibilities = resp; orow2.responsibilities_at = new Date().toISOString(); }
+      var oup = await supabase.from("employee_records").upsert(orow2, { onConflict: "employee" }).select("*").single();
+      if (oup.error) {
+        await supabase.storage.from(DOCS_BUCKET).remove([path]);
+        if (isMissingTable(oup.error)) return missing();
+        if (missingCol(oup.error)) return json({ success: false, error: "Run " + OPS_MIGRATION + " in Supabase first." }, 503);
+        throw new Error(oup.error.message);
+      }
+      var sgn = await supabase.storage.from(DOCS_BUCKET).createSignedUrl(path, 3600);
+      oup.data.offer_letter_url = sgn.data ? sgn.data.signedUrl : null;
+      return json({ success: true, record: oup.data, responsibilities_error: respError });
     }
 
     if (body.action === "add_mark") {

@@ -177,6 +177,10 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
       auth && auth.role === "admin"
         ? af("/api/dialpad/attendance?from=" + (function () { var d = new Date(yKey + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 13); var f = d.toISOString().slice(0, 10); return f < "2026-12-01" ? "2026-12-01" : f; })() + "&to=" + ymd(indyNow())).then(function (r) { return r.json(); })
         : Promise.resolve({ skipped: true }),
+      // Store tasks (Matt, 2026-12-09): inventory reports and expenses waiting
+      // for approval, for the Area Manager and the Advanced Repair Manager.
+      // Appended at the END for the same reason as the four above.
+      af("/api/dialpad/store-ops?action=overview").then(function (r) { return r.json(); }),
     ]).then(function (res) {
       if (cancelled) return;
       var out = { loading: false, date: yKey, stores: {}, missing: [] };
@@ -283,6 +287,17 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
         };
       } else out.missing.push("WhenIWork attendance");
       if (!out.waived) out.missing.push("waived");
+      // Store tasks. Not switched on yet / not allowed -> no card, nothing "missing".
+      var so = res[13] && res[13].status === "fulfilled" ? res[13].value : null;
+      if (so && so.success && !so.not_configured && so.stores) {
+        var cut = new Date(Date.now() - 3 * 86400000).toISOString();
+        out.storeOps = {
+          fresh: (so.reports || []).filter(function (r) { return r.created_at >= cut; }),
+          overdue: so.stores.filter(function (x) { return x.report && x.report.overdue; }),
+          waiting: (so.expenses || []).filter(function (x) { return x.needs_approval && !x.decision; }),
+          canApprove: so.can_approve,
+        };
+      } else if (so && so.success === false && !/only|permission/i.test(so.error || "")) out.missing.push("store tasks");
 
       var bn = res[9].status === "fulfilled" ? res[9].value : null;
       if (bn && bn.success) {
@@ -608,6 +623,38 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
                 </div>
               )}
               <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>The Attendance tab has any day, by person, and the review queue.</div>
+            </div>
+          )}
+
+          {/* store tasks — inventory reports and expenses waiting for approval */}
+          {state.storeOps && (state.storeOps.fresh.length > 0 || state.storeOps.overdue.length > 0 || state.storeOps.waiting.length > 0) && (
+            <div style={{ background: RAISED, border: "1px solid " + LINE, borderLeft: "3px solid " + GOLD, borderRadius: 11, padding: "12px 14px", marginTop: 10 }}>
+              <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: ".11em", textTransform: "uppercase", color: MUTED, marginBottom: 8 }}>
+                Store tasks · inventory reports &amp; expenses
+              </div>
+              {state.storeOps.fresh.map(function (r) {
+                var t = Number(r.damaged) + Number(r.shrinkage) + Number(r.voided);
+                return (
+                  <div key={"r" + r.id} style={{ fontSize: 13, color: INK, marginBottom: 4 }}>
+                    <b>{r.store.charAt(0).toUpperCase() + r.store.slice(1)}</b>{" — "}{r.uploaded_by} filed damage &amp; shrinkage{r.period_shown ? " for " + r.period_shown : ""}: <b>${t.toFixed(2)}</b> (damaged ${Number(r.damaged).toFixed(2)}, shrinkage ${Number(r.shrinkage).toFixed(2)})
+                    {r.screenshot_url && <a href={r.screenshot_url} target="_blank" rel="noreferrer" style={{ color: MUTED, marginLeft: 6 }}>screenshot</a>}
+                  </div>
+                );
+              })}
+              {state.storeOps.overdue.map(function (x) {
+                return (
+                  <div key={"o" + x.store} style={{ fontSize: 13, color: INK, marginBottom: 4 }}>
+                    <b style={{ color: RED }}>{x.store.charAt(0).toUpperCase() + x.store.slice(1)}</b>{" — "}{x.report.never ? "no damage & shrinkage report filed yet" : "damage & shrinkage report overdue by " + x.report.days_over + " day" + (x.report.days_over === 1 ? "" : "s")}
+                  </div>
+                );
+              })}
+              {state.storeOps.waiting.length > 0 && (
+                <div style={{ fontSize: 13, color: INK, marginTop: 4 }}>
+                  <b style={{ color: GOLD }}>{state.storeOps.waiting.length} expense{state.storeOps.waiting.length === 1 ? "" : "s"} over budget</b>{" waiting for approval: "}
+                  {state.storeOps.waiting.map(function (x) { return x.store.charAt(0).toUpperCase() + x.store.slice(1) + " $" + Number(x.amount).toFixed(2) + " (" + x.what + ")"; }).join(" · ")}
+                </div>
+              )}
+              <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>Approve or decline on the store dashboard → Store Tasks.</div>
             </div>
           )}
 
