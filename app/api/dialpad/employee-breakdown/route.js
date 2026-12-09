@@ -61,6 +61,16 @@ var CLOSEOUT_COUNT_FROM = "2026-12-03";
 var RECORDS_MIGRATION = "sql/migration_employee_records.sql";
 var MARK_LEVELS = ["coaching", "verbal", "written", "final"];
 var OPS_MIGRATION = "sql/migration_store_ops.sql";
+// AVERAGE PAY (Matt, 2026-12-09: "Average wage based on 3-month running ADP pay
+// stubs (includes wage + bonus)"; Eric: "compute payroll based on what you have
+// already"). Read from payroll_lines -- the uploaded payroll the Labor tab uses --
+// over the pay periods that ended in the last 92 days. Total Expense there is
+// what the person cost: wages, bonuses run through payroll AND employer taxes,
+// so it is labelled as such, never as a wage rate. Admin only, like all pay.
+var AVG_PAY_DAYS = 92;
+// ADP spells some names differently from the roster (confirmed on the ADP
+// years-of-service report, 2026-12-09).
+var PAYROLL_SPELLINGS = { "Luke Sterling": "Luke Stirling" };
 var DOCS_BUCKET = "employee-docs";
 function missingCol(e) { return e && (e.code === "42703" || e.code === "PGRST204" || /column .* does not exist|Could not find the '.*' column/i.test(e.message || "")); }
 
@@ -145,6 +155,30 @@ export async function GET(request) {
     var roster = ro.data || [];
     var map = buildResolver(roster).map;
 
+    // ── average pay from uploaded payroll (admin screen only) ──
+    var avgPayBy = {}, avgPayUnavailable = null;
+    var payCut = (function () { var d = new Date(); d.setDate(d.getDate() - AVG_PAY_DAYS); return d.toISOString().slice(0, 10); })();
+    var pl = await supabase.from("payroll_lines").select("employee, pay_period_start, pay_period_end, hours, total_expense").gte("pay_period_end", payCut);
+    if (pl.error) {
+      if (!isMissingTable(pl.error)) throw new Error("payroll_lines: " + pl.error.message);
+      avgPayUnavailable = "No payroll has been uploaded with per-person lines yet.";
+    } else {
+      (pl.data || []).forEach(function (l) {
+        var nm = PAYROLL_SPELLINGS[l.employee] || resolveNamePersonish(String(l.employee || ""), map) || l.employee;
+        var a = avgPayBy[nm] || (avgPayBy[nm] = { periods: 0, from: null, to: null, total: 0, hours: 0, days: 0 });
+        a.periods++; a.total += Number(l.total_expense) || 0; a.hours += Number(l.hours) || 0;
+        a.days += (new Date(l.pay_period_end + "T12:00:00Z") - new Date(l.pay_period_start + "T12:00:00Z")) / 86400000 + 1;
+        if (!a.from || l.pay_period_start < a.from) a.from = l.pay_period_start;
+        if (!a.to || l.pay_period_end > a.to) a.to = l.pay_period_end;
+      });
+      Object.keys(avgPayBy).forEach(function (k) {
+        var a = avgPayBy[k];
+        a.total = Math.round(a.total * 100) / 100; a.hours = Math.round(a.hours * 100) / 100;
+        a.per_hour = a.hours > 0 ? Math.round(a.total / a.hours * 100) / 100 : null;
+        a.per_week = a.days > 0 ? Math.round(a.total / (a.days / 7) * 100) / 100 : null;
+      });
+    }
+
     // ── employee records + disciplinary marks (new tables: a missing one degrades) ──
     var recordsUnavailable = null, recBy = {}, marksBy = {}, opsFieldsUnavailable = null;
     var rec = await supabase.from("employee_records").select("*");
@@ -177,6 +211,7 @@ export async function GET(request) {
       people[r.name] = {
         name: r.name, store: r.store, role: r.role || "", bonus_eligible: r.bonus_eligible !== false,
         record: recBy[r.name] || null,
+        avg_pay: avgPayBy[r.name] || null,
         start_date: recBy[r.name] ? (recBy[r.name].start_date || null) : null,
         marks: marksBy[r.name] || [],
         accessories: { sales: 0, gp: 0, units: 0 },
@@ -383,6 +418,7 @@ export async function GET(request) {
       gp_rate_window: { from: mStart, to: rateEnd < mStart ? null : rateEnd },
       accessories_imported_at: accImportedAt, accessories_unresolved_rows: accUnresolved,
       records_unavailable: recordsUnavailable, ops_fields_unavailable: opsFieldsUnavailable,
+      avg_pay_unavailable: avgPayUnavailable, avg_pay_days: AVG_PAY_DAYS,
       duty_keys: DUTY_KEYS,
       attendance_error: attendanceError, reviews_error: reviewsError, closeouts_unavailable: closeoutsUnavailable,
       people: out,

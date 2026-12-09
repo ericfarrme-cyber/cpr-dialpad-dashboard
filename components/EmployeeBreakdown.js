@@ -805,6 +805,31 @@ function SubHead({ children }) {
   return <div style={{ gridColumn: "1 / -1", marginTop: 6, color: "var(--text-primary)", fontSize: 12.5, fontWeight: 800, borderTop: "1px solid var(--border-light)", paddingTop: 12 }}>{children}</div>;
 }
 
+// Average pay over the last ~3 months of uploaded payroll. Blurred with pay.
+function AvgPay({ a, bd, showPay, toggle }) {
+  var tile = { background: "var(--bg-card)", borderRadius: 14, padding: "14px 14px 12px", border: "1px solid var(--border-light)" };
+  var lab = { color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" };
+  function d(x) { return new Date(x + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }); }
+  if (!a) {
+    return <div className="eb-section" style={tile}><div style={lab}>Average pay · last 3 months</div><div style={{ color: "var(--text-muted)", fontSize: 13, marginTop: 6 }}>{bd.avg_pay_unavailable || "Not on an uploaded payroll in the last 3 months."}</div></div>;
+  }
+  var blur = { filter: showPay ? "none" : "blur(7px)", transition: "filter .25s", cursor: "pointer", userSelect: showPay ? "auto" : "none" };
+  return (
+    <div className="eb-section" style={tile}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
+        <div style={lab}>Average pay · last 3 months</div>
+        <div style={{ color: "var(--text-muted)", fontSize: 11 }}>{a.periods} pay period{a.periods === 1 ? "" : "s"} · {d(a.from)} – {d(a.to)}</div>
+      </div>
+      <div onClick={toggle} title={showPay ? "Click to hide" : "Click to show"} style={{ display: "flex", gap: 22, flexWrap: "wrap", marginTop: 8 }}>
+        {a.per_hour != null && <div><div style={Object.assign({ color: "var(--text-primary)", fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums" }, blur)}>{money(a.per_hour, 2)}</div><div style={{ color: "var(--text-secondary)", fontSize: 11 }}>per hour worked</div></div>}
+        {a.per_week != null && <div><div style={Object.assign({ color: "var(--text-primary)", fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums" }, blur)}>{money(a.per_week)}</div><div style={{ color: "var(--text-secondary)", fontSize: 11 }}>per week</div></div>}
+        <div><div style={Object.assign({ color: "var(--text-primary)", fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums" }, blur)}>{money(a.total)}</div><div style={{ color: "var(--text-secondary)", fontSize: 11 }}>total{a.hours ? " · " + Math.round(a.hours) + " hrs" : ""}</div></div>
+      </div>
+      <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 8, lineHeight: 1.45 }}>From the payroll uploaded on the Profitability tab: wages plus any bonus paid through payroll, plus employer taxes — what this person costs, not their wage rate.{a.periods < 3 ? " Fills in as more payrolls are uploaded." : ""}</div>
+    </div>
+  );
+}
+
 function Employment({ p, bd, reload }) {
   var auth = useAuth();
   var r = p.raw.record || {};
@@ -964,6 +989,7 @@ function Employment({ p, bd, reload }) {
             {pay && <div style={{ color: "var(--text-muted)", fontSize: 10.5, marginTop: 6 }}>{showPay ? "Click to hide" : "Hidden — click to show"}</div>}
           </div>
         </div>
+        <AvgPay a={p.raw.avg_pay} bd={bd} showPay={showPay} toggle={function () { setShowPay(!showPay); }} />
         {opsOff ? (
           <div style={{ padding: "12px 14px", borderRadius: 12, background: tint("var(--cyan)", 8), border: "1px solid " + tint("var(--cyan)", 30), color: "var(--text-body)", fontSize: 12.5 }}>{opsOff}</div>
         ) : (
@@ -1172,7 +1198,7 @@ function TeamRecords({ model, list, onOpen }) {
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontVariantNumeric: "tabular-nums" }}>
           <thead><tr>
-            {["Employee", "Position", "Duties", "Hired as", "Promoted", "Started", "Tenure", "Gross pay", "Last raise", "Marks · 12 mo"].map(function (h) { return <th key={h} style={th}>{h}</th>; })}
+            {["Employee", "Position", "Duties", "Hired as", "Promoted", "Started", "Tenure", "Gross pay", "Avg pay / hr · 3 mo", "Last raise", "Marks · 12 mo"].map(function (h) { return <th key={h} style={th}>{h}</th>; })}
           </tr></thead>
           <tbody>
             {list.map(function (p) {
@@ -1190,6 +1216,7 @@ function TeamRecords({ model, list, onOpen }) {
                   <td style={td}>{r.start_date ? longDay(r.start_date) : <span style={{ color: "var(--orange)" }}>Not set</span>}</td>
                   <td style={td}>{r.start_date ? tenure(r.start_date, bd.today) : "—"}</td>
                   <td style={Object.assign({}, td, { fontWeight: 700, color: "var(--text-primary)" })}>{pay ? <span style={{ filter: showPay ? "none" : "blur(6px)", transition: "filter .25s" }}>{pay}</span> : "—"}</td>
+                  <td style={Object.assign({}, td, { fontWeight: 700, color: "var(--text-primary)" })}>{p.raw.avg_pay && p.raw.avg_pay.per_hour != null ? <span style={{ filter: showPay ? "none" : "blur(6px)", transition: "filter .25s" }}>{money(p.raw.avg_pay.per_hour, 2)}</span> : "—"}</td>
                   <td style={td}>{r.last_raise_on ? longDay(r.last_raise_on) : "—"}</td>
                   <td style={td}>{recent.length ? <Pill color={LEVELS[LEVEL_ORDER[top]].color}>{recent.length} · {LEVELS[LEVEL_ORDER[top]].label}</Pill> : <span style={{ color: "var(--green)", fontWeight: 700 }}>None</span>}</td>
                 </tr>
