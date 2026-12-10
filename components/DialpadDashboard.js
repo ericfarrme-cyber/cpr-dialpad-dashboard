@@ -22,7 +22,7 @@ import AdminTab from "@/components/AdminTab";
 import AIAssistant from "@/components/AIAssistant";
 import ProfitabilityTab from "@/components/ProfitabilityTab";
 import CallPerformanceTab from "@/components/CallPerformanceTab";
-import CoachingTab from "@/components/CoachingTab";
+import CoachingTraining from "@/components/CoachingTraining";
 import LeaderboardTab from "@/components/LeaderboardTab";
 import CallQualityTab from "@/components/CallQualityTab";
 import AdvancedRepairsTab from "@/components/AdvancedRepairsTab";
@@ -1045,6 +1045,15 @@ export default function DialpadDashboard() {
   var effectiveRole = previewRole || (auth ? auth.role : "employee");
   var isAdmin = auth && auth.role === "admin";
   var isPreviewing = previewRole !== null;
+  // Coaching & Training (Matt, 2026-12-10): admins and the Advanced Repair
+  // Manager. The duty lives on the employee record, so the route answers.
+  var [coachAccess, setCoachAccess] = useState(false);
+  useEffect(function() {
+    if (!auth || !auth.authFetch) return;
+    if (auth.role === "admin") { setCoachAccess(true); return; }
+    auth.authFetch("/api/dialpad/coaching?action=access").then(function(r){return r.json();})
+      .then(function(j){ setCoachAccess(!!(j && j.allowed)); }).catch(function(){ setCoachAccess(false); });
+  }, [auth && auth.role]);
 
   // Load roster for employee preview picker.
   // The route returns `employees`, not `roster` — this read the wrong key, so
@@ -1080,7 +1089,7 @@ export default function DialpadDashboard() {
     // are not in visibleTabIds — without the exemption the role effect would
     // bounce a manager straight back out of them.
     var STANDALONE = ["profitability", "admin", "bonuses", "reviews", "promotions", "cash", "attendance", "labor"];
-    if (activeTab === "coaching" || (visibleTabIds.indexOf(activeTab) < 0 && STANDALONE.indexOf(activeTab) < 0)) {
+    if ((activeTab === "coaching" && !coachAccess) || (visibleTabIds.indexOf(activeTab) < 0 && STANDALONE.indexOf(activeTab) < 0 && activeTab !== "coaching")) {
       if (visibleTabs.length > 0) setActiveTab(visibleTabs[0].id);
     }
   }, [effectiveRole]);
@@ -1236,8 +1245,8 @@ export default function DialpadDashboard() {
         {visibleTabs.slice(0, 1).map(function(tab) {
           return <button key={tab.id} onClick={function(){setActiveTab(tab.id);}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab===tab.id?"var(--text-primary)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab===tab.id?"2px solid var(--purple)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{tab.icon}</span>{tab.label}</button>;
         })}
-        {isAdmin && !isPreviewing && (
-          <button onClick={function(){setActiveTab("coaching");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="coaching"?"var(--pink)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="coaching"?"2px solid var(--pink)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"\uD83C\uDFAF"}</span>Coaching</button>
+        {coachAccess && !isPreviewing && (
+          <button onClick={function(){setActiveTab("coaching");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="coaching"?"var(--pink)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="coaching"?"2px solid var(--pink)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"\uD83C\uDFAF"}</span>Coaching &amp; Training</button>
         )}
         {isAdmin && !isPreviewing && (
           <button onClick={function(){setActiveTab("leaderboard");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="leaderboard"?"var(--green)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="leaderboard"?"2px solid var(--green)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"\uD83D\uDCB0"}</span>Leaderboard</button>
@@ -1300,7 +1309,7 @@ export default function DialpadDashboard() {
         {activeTab==="employees" && <EmployeeTab storeFilter={storeFilter} />}
         {activeTab==="schedule" && <ScheduleTab storeFilter={storeFilter} />}
         {activeTab==="profitability" && <ProfitabilityTab />}
-        {activeTab==="coaching" && <CoachingTab />}
+        {activeTab==="coaching" && coachAccess && !isPreviewing && <CoachingTraining />}
         {activeTab==="leaderboard" && <LeaderboardTab />}
         {activeTab==="callquality" && <CallQualityTab />}
         {activeTab==="advanced_repairs" && <AdvancedRepairsTab />}
