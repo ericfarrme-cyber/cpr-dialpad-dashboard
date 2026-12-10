@@ -1938,6 +1938,15 @@ besides matt and I seeing the bonus ledger. Inventory managers/Duncan should hav
   • ⚠ **Still open:** a signed-in EMPLOYEE can read every person's sales/commission from the sales route (the
     screen shows only their own). Fix is per-person scoping in `sales/route.js` (payroll file). And **Alec's login
     is `employee`** — he gets the Inventory Manager view only once his role is set to manager.
+  • **Managers always open the main dashboard** (`1898bea`): Duncan, Alyssa and Luke were "Store Only"
+    (`dashboard_access` false) and so were redirected to /appointments — Matt reported "no one can access this
+    aside from the appointment screen". `lib/auth.js` now gives every manager dashboard access; the Admin-tab
+    switch governs employees only. The ✨ AI assistant is admin only (it reads everyone's pay and the P&L).
+  • **Login role follows the duties** (`2a951fa`, Eric: *"the login role needs to be directly tied to the
+    duties"*): saving Employment with Inventory Manager or ARM makes the dashboard login a Manager, neither makes
+    it an Employee; Device Technician changes nothing; admins never touched. Shown on Employment as
+    "Dashboard login". (The commit says Alec was brought in line — he had already been made a Manager on the
+    Admin tab minutes earlier; nothing was changed by the script.)
   • `weekly-goal` HTTP-calls `/api/dialpad/scorecard` from the server (gotcha #1) and was already broken; now it
     would also be refused. Not changed.
 
