@@ -1278,7 +1278,7 @@ export default function DialpadDashboard() {
         {isAdmin && !isPreviewing && (
           <button onClick={function(){setActiveTab("labor");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="labor"?"var(--cyan)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="labor"?"2px solid var(--cyan)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"💵"}</span>Labor</button>
         )}
-        {(isAdmin || (auth && auth.role === "manager")) && !isPreviewing && (
+        {isAdmin && !isPreviewing && (
           <button onClick={function(){setActiveTab("bonuses");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="bonuses"?"var(--yellow)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="bonuses"?"2px solid var(--yellow)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"🏅"}</span>Bonus Ledger</button>
         )}
         {isAdmin && !isPreviewing && (<>
@@ -1314,7 +1314,7 @@ export default function DialpadDashboard() {
         {activeTab==="callquality" && <CallQualityTab />}
         {activeTab==="advanced_repairs" && <AdvancedRepairsTab />}
         {activeTab==="advanced_repair_traffic" && <AdvancedRepairTrafficSummary />}
-        {activeTab==="bonuses" && <BonusesTab />}
+        {activeTab==="bonuses" && isAdmin && !isPreviewing && <BonusesTab />}
         {activeTab==="reviews" && <ReviewsTab />}
         {activeTab==="promotions" && <PromotionsTab />}
         {activeTab==="cash" && <CashControlsTab />}

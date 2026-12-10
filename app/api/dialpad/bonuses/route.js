@@ -1231,13 +1231,15 @@ function programStatuses(period, arForMonth, review, roster, ctx, sales, adv) {
 export async function GET(request) {
   if (!supabase) return json({ success: false, error: "Supabase not configured" }, 500);
 
-  // Bonus dollars for named people. Admin and manager only; never public.
+  // Bonus dollars for named people. ADMIN ONLY (Eric, 2026-12-10: "I dont want
+  // anyone besides matt and I seeing the bonus ledger") -- it was admin + manager,
+  // which let Duncan, Alyssa and Luke read everyone's bonuses. Never public.
   // Local development only: `?as_admin=1` renders this read-only GET without a
   // session so the numbers can be audited against real data. Same precedent as
   // price-book. Ignored in production, and never on POST.
   var devAdmin = process.env.NODE_ENV !== "production" && new URL(request.url).searchParams.get("as_admin") === "1";
   if (!devAdmin) {
-    var gate = await requireAuth(request, { requiredRoles: ["admin", "manager"] });
+    var gate = await requireAuth(request, { requiredRoles: ["admin"] });
     if (!gate.authorized) return gate.response;
   }
 
