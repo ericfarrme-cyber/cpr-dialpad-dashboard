@@ -35,6 +35,11 @@
 // POST { action: "offer_letter", name, file:{data, media_type, name} } -> stored in the
 //        private employee-docs bucket; the responsibilities are read from it by the AI.
 //        The prompt asks for duties only -- pay terms in the letter are not extracted.
+//        LOGIN ROLE FOLLOWS THE DUTIES (Eric, 2026-12-10: "the login role needs to be
+//        directly tied to the duties"): saving duties that include Inventory Manager or
+//        Advanced Repair Manager makes the person's dashboard login a Manager; saving
+//        neither makes it an Employee. Device Technician changes nothing. Admin logins
+//        are never touched; adding or removing a login stays on the Admin tab.
 // POST { action: "add_mark", name, mark: {mark_date, level, reason, note} }
 // POST { action: "remove_mark", id }
 // POST { action: "overview", name, period, facts }   -> AI write-up of facts
@@ -215,6 +220,15 @@ export async function GET(request) {
         recordsUnavailable = "Run " + RECORDS_MIGRATION + " in Supabase to turn on disciplinary marks.";
       } else (mk.data || []).forEach(function (m) { (marksBy[m.employee] = marksBy[m.employee] || []).push(m); });
     }
+    // Dashboard login per person (Matt assigns Employee / Manager from here).
+    var loginBy = {};
+    var du = await supabase.from("dashboard_users").select("id, name, email, role, store, active, dashboard_access").eq("active", true);
+    if (du.error) throw new Error("dashboard_users: " + du.error.message);
+    (du.data || []).forEach(function (u) {
+      var nm = u.name ? resolveNamePersonish(String(u.name).trim(), map) : null;
+      if (!nm) return;
+      (loginBy[nm] = loginBy[nm] || []).push({ email: u.email, role: u.role });
+    });
     function who(raw) {
       if (!raw || isSystemActor(raw)) return null;
       return resolveNamePersonish(String(raw).trim(), map) || null;
@@ -228,6 +242,7 @@ export async function GET(request) {
         start_date: recBy[r.name] ? (recBy[r.name].start_date || null) : null,
         marks: marksBy[r.name] || [],
         training: trainBy[r.name] || null,
+        logins: loginBy[r.name] || [],
         coach_notes: coachNotesBy[r.name] || [],
         accessories: { sales: 0, gp: 0, units: 0 },
         gp: { month: 0, tickets: 0, rate_window_gp: 0 },
@@ -444,6 +459,31 @@ export async function GET(request) {
   }
 }
 
+// The dashboard role a set of duties calls for.
+var MANAGER_DUTIES = ["inventory_manager", "advanced_repair_manager"];
+function roleForDuties(duties) { return (duties || []).some(function (d) { return MANAGER_DUTIES.indexOf(d) >= 0; }) ? "manager" : "employee"; }
+
+// Bring a person's dashboard login in line with their duties. Returns what
+// happened, so the screen can say it. Never throws on "no login": that is a
+// normal state (not everyone has one) and is reported, not an error.
+async function syncLoginRole(name, duties) {
+  var want = roleForDuties(duties);
+  var ro = await supabase.from("employee_roster").select("name, store, aliases, active").eq("active", true);
+  if (ro.error) throw new Error("employee_roster: " + ro.error.message);
+  var map = buildResolver(ro.data || []).map;
+  var du = await supabase.from("dashboard_users").select("id, name, email, role").eq("active", true);
+  if (du.error) throw new Error("dashboard_users: " + du.error.message);
+  var hits = (du.data || []).filter(function (u) { return u.name && resolveNamePersonish(String(u.name).trim(), map) === name; });
+  if (!hits.length) return { status: "no_login", role: want };
+  if (hits.length > 1) return { status: "several_logins", role: want, emails: hits.map(function (h) { return h.email; }) };
+  var u = hits[0];
+  if (u.role === "admin") return { status: "admin", role: "admin", email: u.email };
+  if (u.role === want) return { status: "unchanged", role: want, email: u.email };
+  var up = await supabase.from("dashboard_users").update({ role: want, updated_at: new Date().toISOString() }).eq("id", u.id).select("role").single();
+  if (up.error) throw new Error("dashboard_users: " + up.error.message);
+  return { status: "changed", from: u.role, role: want, email: u.email };
+}
+
 export async function POST(request) {
   var g = await requireAuth(request, { requiredRoles: ["admin"] });
   if (!g.authorized) return g.response;
@@ -522,7 +562,8 @@ export async function POST(request) {
         if (missingCol(up.error)) return json({ success: false, error: "Run " + (row.phone !== undefined ? COACH_MIGRATION + " (and " + OPS_MIGRATION + " if it has not been run)" : OPS_MIGRATION) + " in Supabase first -- the new employee fields are not there yet." }, 503);
         throw new Error(up.error.message);
       }
-      return json({ success: true, record: up.data });
+      var login = has("duties") ? await syncLoginRole(name, row.duties) : null;
+      return json({ success: true, record: up.data, login: login });
     }
 
     if (body.action === "offer_letter") {

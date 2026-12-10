@@ -935,7 +935,7 @@ function Employment({ p, bd, reload }) {
                     style={{ padding: "7px 13px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 700, border: "1px solid " + (on ? DUTY_COLOR[d] : "var(--border)"), background: on ? tint(DUTY_COLOR[d], 18) : "transparent", color: on ? DUTY_COLOR[d] : "var(--text-secondary)" }}>{on ? "✓ " : ""}{DUTY_LABEL[d]}</button>;
                 })}
               </div>
-              <span style={{ display: "block", color: "var(--text-muted)", fontSize: 11, marginTop: 5 }}>On top of their position. An Inventory Manager is the store's inventory lead (filing the damage &amp; shrinkage report and logging expenses also needs a manager login); the Advanced Repair Manager approves expenses over budget and runs Coaching &amp; Training; Device Technician is a label with no extra permissions yet.</span>
+              <span style={{ display: "block", color: "var(--text-muted)", fontSize: 11, marginTop: 5 }}>On top of their position. An Inventory Manager is the store's inventory lead (filing the damage &amp; shrinkage report and logging expenses also needs a manager login); the Advanced Repair Manager approves expenses over budget and runs Coaching &amp; Training; Device Technician is a label with no extra permissions yet. <b>Inventory Manager or Advanced Repair Manager makes their dashboard login a Manager; neither makes it an Employee</b> — saved with this form.</span>
             </div>
           )}
           {!opsOff && <Field label="Home store" hint="Which store their inventory duties cover">
@@ -1088,9 +1088,43 @@ function Employment({ p, bd, reload }) {
   }
   return (
     <Section id="eb-employment" title="Employment" sub={r.updated_by ? "Last updated by " + r.updated_by + " · " + new Date(r.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Position, duties, pay, benefits and contacts. Admins only; never sent to the AI."} delay={340} right={right}>
+      {!editing && <LoginRole p={p} />}
       {body}
       {!editing && r.notes ? <div style={{ marginTop: 10, color: "var(--text-body)", fontSize: 12.5 }}>{r.notes}</div> : null}
     </Section>
+  );
+}
+
+// Dashboard login. The role FOLLOWS THE DUTIES (Eric, 2026-12-10): Inventory
+// Manager or Advanced Repair Manager = Manager login, otherwise Employee. Set the
+// duties under Edit; the route changes the login when they are saved.
+function LoginRole({ p }) {
+  var logins = p.raw.logins || [];
+  var l = logins[0];
+  var duties = (p.raw.record && p.raw.record.duties) || [];
+  var arm = duties.indexOf("advanced_repair_manager") >= 0;
+  var im = duties.indexOf("inventory_manager") >= 0;
+  var wrap = { display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", padding: "12px 14px", borderRadius: 14, background: "var(--bg-card)", border: "1px solid var(--border-light)", marginBottom: 10 };
+  var lab = { color: "var(--text-secondary)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" };
+  if (!logins.length) return <div className="eb-section" style={wrap}><span style={lab}>Dashboard login</span><span style={{ color: "var(--text-muted)", fontSize: 13 }}>None — add one on the Admin tab.</span></div>;
+  if (logins.length > 1) return <div className="eb-section" style={wrap}><span style={lab}>Dashboard login</span><span style={{ color: "var(--orange)", fontSize: 13 }}>{logins.length} logins ({logins.map(function (x) { return x.email; }).join(", ")}) — sort it out on the Admin tab.</span></div>;
+  var want = l.role === "admin" ? "admin" : (arm || im) ? "manager" : "employee";
+  var color = l.role === "admin" ? "var(--pink)" : l.role === "manager" ? "var(--purple)" : "var(--text-secondary)";
+  return (
+    <div className="eb-section" style={wrap}>
+      <div style={{ minWidth: 150 }}>
+        <div style={lab}>Dashboard login</div>
+        <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2, wordBreak: "break-all" }}>{l.email}</div>
+      </div>
+      <span style={{ padding: "6px 14px", borderRadius: 999, background: tint(color, 14), color: color, fontWeight: 800, fontSize: 12.5, textTransform: "capitalize" }}>{l.role}</span>
+      <div style={{ flex: 1, minWidth: 220, color: "var(--text-secondary)", fontSize: 12, lineHeight: 1.45 }}>
+        {l.role === "admin" ? "Sees everything. Admin access is changed on the Admin tab only."
+          : arm ? "Set by the Advanced Repair Manager duty: every store, Coaching & Training, Schedule and Non-Phone Repair Traffic, plus the manager view."
+          : im ? "Set by the Inventory Manager duty: Call Performance, Phone Audit, Ticket Compliance, Price & Demand, and Cash & Controls and Store Tasks for their own store."
+          : "No manager duty, so an Employee login: the store dashboard and their own My Performance. Give them a duty under Edit to change it."}
+        {l.role !== "admin" && want !== l.role && <div style={{ color: "var(--orange)", marginTop: 4 }}>Doesn't match their duties yet — it updates the next time Employment is saved.</div>}
+      </div>
+    </div>
   );
 }
 
