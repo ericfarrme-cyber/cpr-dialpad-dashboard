@@ -298,7 +298,7 @@ function Lateness({ p, d }) {
               return <div key={i} style={{ display: "flex", gap: 10, fontSize: 12.5, padding: "5px 0", borderTop: "1px solid var(--border-light)", color: "var(--text-body)", fontVariantNumeric: "tabular-nums" }}>
                 <span style={{ minWidth: 92, color: "var(--text-secondary)" }}>{fmt(x.date)}</span>
                 <span style={{ color: sColor(x.store), minWidth: 80 }}>{sName(x.store)}</span>
-                <span>{x.status === "no_punch" ? "No clock-in" : (x.minutes_late || 0) + " min late"}</span>
+                <span>{x.status === "no_punch" ? "No clock-in" : lateText(x)}</span>
               </div>;
             })}
             {l.incidents.length > 8 && <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 4 }}>Showing 8 of {l.incidents.length}. The Attendance tab has the rest.</div>}
@@ -306,6 +306,13 @@ function Lateness({ p, d }) {
         )}
     </section>
   );
+}
+// Under 10 minutes show seconds, as the Attendance tab does: "5 min" beside
+// "more than 5 minutes" reads as a contradiction.
+function lateText(x) {
+  var sec = x.seconds_late;
+  if (sec != null && sec < 600) return Math.floor(sec / 60) + "m " + String(sec % 60).padStart(2, "0") + "s late";
+  return (x.minutes_late || 0) + " min late";
 }
 function Big({ n, label, color }) { return <div><div style={{ color: color, fontSize: 24, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{n}</div><div style={{ color: "var(--text-secondary)", fontSize: 11.5 }}>{label}</div></div>; }
 

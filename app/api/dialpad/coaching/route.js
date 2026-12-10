@@ -118,7 +118,7 @@ export async function GET(request) {
         if (r.status === "on_time" || r.status === "late" || r.status === "no_punch") o.judged++;
         if (r.status === "late" || r.status === "no_punch") {
           if (r.status === "late") o.late++; else o.no_punch++;
-          o.incidents.push({ date: r.date, store: r.store, status: r.status, scheduled: r.scheduled, punched: r.punched, minutes_late: r.minutes_late });
+          o.incidents.push({ date: r.date, store: r.store, status: r.status, scheduled: r.scheduled, punched: r.punched, minutes_late: r.minutes_late, seconds_late: r.seconds_late });
         }
       });
       Object.keys(notTracked).forEach(function (n) { lateBy[n] = { not_tracked: true }; });

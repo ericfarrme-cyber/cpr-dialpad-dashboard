@@ -1888,6 +1888,35 @@ and give recommendations"*, then *"Yes migration is ran, go"* (that was `migrati
     upload or a damage & shrinkage upload — there was no real file to use; both are shown as the button and
     described.
 
+10bt. **Matt's 12-10 "Dashboard Changes" — SHIPPED 2026-12-10** (`739ea2b`…`c4cdbb2` + polish).
+  ⚠ **Needs `sql/migration_coaching_training.sql` pasted** — until then training levels, notes, documents,
+  typed-in phones and expense categories say so; disciplinary marks, the directory (phones from WhenIWork)
+  and lateness already work.
+  • **Company Directory (WIP)** — store dashboard tab, every role (`api/dialpad/directory`): position,
+    duties, training level, board-level capable, phone, work email, current + next shift (WhenIWork live,
+    14 days). Named columns only — no pay, tenure, ranking. Internal-use warning. Phone = the typed one,
+    else WhenIWork's (8 of 8 have one there, labelled "from WhenIWork"). The caller's own board-level
+    start date shows on a "your training level" card (not on My Performance, which is payroll-sensitive).
+  • **Store dashboard:** "Reviews & SEO" and "Analytics" taken off the nav (code kept). Store Tasks shows
+    for everyone: **damage/shrinkage and logging expenses are manager role and up** (plus the ARM) — the
+    Inventory Manager duty alone no longer opens them (extract-shrinkage too). ⚠ **Alec's login is
+    `employee`** — he loses the report until his role is set to manager; note managers also read the Bonus
+    Ledger. Everyone else sees budget / spent / left only; how the budget is set is shown to approvers only.
+  • **Expenses:** six categories read off the receipt (editable). **Over budget = ask BEFORE buying**:
+    it becomes a request (`kind='request'`), not counted as spent until approved, shown to the AM/ARM with
+    the person's phone and work email ("message them first") and as a banner on every store-dashboard
+    section; an approved request is "Mark bought" with the real cost + receipt.
+  • **Coaching & Training** (main dashboard, replaces Coaching; admins + ARM duty, `api/dialpad/coaching`):
+    Coaching = per-person hub — marks (same `employee_discipline` the Full Breakdown reads), notes
+    (note / lateness / praise), lateness 90 days live (same rule as Attendance, verified Luke 20 late +
+    1 no-punch, Dec 2), PDFs in `employee-docs`; old data-driven view underneath. Training = levels 1–5
+    (`lib/training.js`), sign-off required to move (who + date), 3-month trainee lock from start date,
+    board-level start required for L4+, board-capable checkbox, plan/notes. Removing a mark or document is
+    admin-only. Notes + level appear in the Full Breakdown drawer.
+  • **Employee Breakdown:** board sorted by overall score, highest top-left; **phone** on the record;
+    **Device Technician** duty (no permissions); **est. yearly = avg payroll cost/hr × 36 × 52**, blurred
+    with pay (Total Expense, so it includes employer taxes — labelled).
+
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
 12. **Console demand analytics.** Keyword/device extraction from call transcripts ("how many PS5 opportunity calls in Indy this month?") surfaced on the Advanced Repair tab → answers whether the constraint is call volume (marketing) vs conversion (pricing/turnaround/phone skills).
@@ -1941,6 +1970,9 @@ and give recommendations"*, then *"Yes migration is ran, go"* (that was `migrati
 ---
 
 ## 8. Recent changes log
+- **2026-12-10** — **Matt's 12-10 list** (§ 10bt): Company Directory, Coaching & Training (levels with
+  sign-offs), manager-only damage/shrinkage + expenses with categories and ask-before-buying, board
+  best-to-worst, phone, Device Technician, yearly estimate. One migration for Eric.
 - **2026-12-09** — **Matt's 12-09 changes** (§ 10bs): Store Breakdown (every figure read from the route that
   owns it, verified equal on production), Inventory Manager / ARM duties with a Store Tasks page, a monthly
   store expense budget from the P&L, an expanded employee record with offer letters, the Square refund question

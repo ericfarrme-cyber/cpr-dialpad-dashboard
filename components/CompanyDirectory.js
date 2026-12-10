@@ -21,6 +21,12 @@ function dayLabel(iso) {
   return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: TZ });
 }
 function longDate(ymd) { return ymd ? new Date(ymd + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }) : null; }
+// "+13175550100" or "3175550100" -> "(317) 555-0100"; anything else as typed.
+function phoneFmt(p) {
+  var d = String(p || "").replace(/[^0-9]/g, "");
+  if (d.length === 11 && d[0] === "1") d = d.slice(1);
+  return d.length === 10 ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : p;
+}
 function initials(n) { return String(n || "?").split(/\s+/).map(function (x) { return x[0]; }).slice(0, 2).join("").toUpperCase(); }
 var LEVEL_COLOR = { 1: "var(--text-secondary)", 2: "var(--cyan)", 3: "var(--purple)", 4: "var(--orange)", 5: "var(--pink)" };
 
@@ -101,15 +107,14 @@ export default function CompanyDirectory({ auth, store }) {
         {[{ id: "all", label: "Everyone", color: "var(--text-primary)" }, { id: "now", label: "On shift now", color: "var(--green)" }].concat(KEYS.map(function (k) { return { id: k, label: sName(k), color: sColor(k) }; })).map(function (f) {
           var on = filter === f.id;
           return <button key={f.id} role="tab" aria-selected={on} className="cd-chip" onClick={function () { setFilter(f.id); }}
-            style={{ padding: "7px 14px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 700, border: "1px solid " + (on ? f.color : "var(--border)"), background: on ? tint(f.color, 13) : "var(--bg-card)", color: on ? f.color : "var(--text-secondary)" }}>{f.label}{f.id === store && f.id !== "all" ? " ·" : ""}</button>;
+            style={{ padding: "7px 14px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 700, border: "1px solid " + (on ? f.color : "var(--border)"), background: on ? tint(f.color, 13) : "var(--bg-card)", color: on ? f.color : "var(--text-secondary)" }}>{f.label}</button>;
         })}
       </div>
 
       {(d.shifts_error || d.training_unavailable || (d.notes || []).length > 0) && (
         <div style={{ marginBottom: 12, color: "var(--text-secondary)", fontSize: 12, display: "grid", gap: 3 }}>
           {d.shifts_error && <div style={{ color: "var(--orange)" }}>Shifts could not be read from WhenIWork, so none are shown — this is not "nobody is working". ({d.shifts_error})</div>}
-          {d.training_unavailable && <div>{d.training_unavailable}</div>}
-          {(d.notes || []).map(function (n) { return <div key={n}>{n}</div>; })}
+          {(d.training_unavailable || (d.notes || []).length > 0) && <div>Training levels{(d.notes || []).length ? " and typed-in phone numbers" : ""} switch on once sql/migration_coaching_training.sql is run. Numbers below come from WhenIWork.</div>}
         </div>
       )}
 
@@ -178,7 +183,7 @@ function Person({ p, i, d }) {
       </div>
 
       <div style={{ display: "grid", gap: 4, marginTop: 10, fontSize: 13 }}>
-        {p.phone ? <a href={"tel:" + p.phone} style={{ color: "var(--cyan)", fontWeight: 700, textDecoration: "none" }}>📞 {p.phone}{p.phone_from === "wheniwork" ? <span style={{ color: "var(--text-muted)", fontWeight: 400, fontSize: 11 }}> · from WhenIWork</span> : null}</a> : <span style={{ color: "var(--text-muted)" }}>📞 No phone on file</span>}
+        {p.phone ? <a href={"tel:" + p.phone} style={{ color: "var(--cyan)", fontWeight: 700, textDecoration: "none" }}>📞 {phoneFmt(p.phone)}{p.phone_from === "wheniwork" ? <span style={{ color: "var(--text-muted)", fontWeight: 400, fontSize: 11 }}> · from WhenIWork</span> : null}</a> : <span style={{ color: "var(--text-muted)" }}>📞 No phone on file</span>}
         {p.work_email ? <a href={"mailto:" + p.work_email} style={{ color: "var(--cyan)", textDecoration: "none", wordBreak: "break-all" }}>✉️ {p.work_email}</a> : null}
       </div>
     </div>
