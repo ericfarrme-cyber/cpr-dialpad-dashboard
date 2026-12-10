@@ -49,13 +49,14 @@ export default function StoreTasks({ auth, store }) {
   var load = useCallback(async function () {
     setLoading(true); setErr(null);
     try {
-      var s = pick || "";
+      // An admin or manager has no home store of their own: start on the store the page is showing.
+      var s = pick || (isBoss && store ? store : "");
       var j = await call(auth, "/api/dialpad/store-ops?action=my_tasks" + (s ? "&store=" + s : ""));
       setD(j);
       if (!pick && j.store) setPick(j.store);
     } catch (e) { setErr(e.message); }
     setLoading(false);
-  }, [auth, pick]);
+  }, [auth, pick, isBoss, store]);
   useEffect(function () { load(); }, [load]);
 
   if (loading && !d) return <div style={Object.assign({}, card, { color: "var(--text-secondary)" })}>Loading store tasks…</div>;
@@ -65,7 +66,7 @@ export default function StoreTasks({ auth, store }) {
   var me = d.me || {};
   var duties = me.duties || [];
   var canPickStore = isBoss || duties.indexOf("advanced_repair_manager") >= 0;
-  var dutyText = duties.length ? duties.map(function (k) { return d.duty_labels[k] ? d.duty_labels[k].label : k; }).join(" · ") : (isBoss ? "Manager" : "No store duty");
+  var dutyText = duties.length ? duties.map(function (k) { return d.duty_labels[k] ? d.duty_labels[k].label : k; }).join(" · ") : (isBoss ? (auth.role === "admin" ? "Admin" : "Manager") : "No store duty");
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
