@@ -1345,8 +1345,9 @@ export default function DialpadDashboard() {
         {isStored ? "Stored data" : isLive ? "Live data" : "Sample data"} | {APP_NAME || "Focused Technologies"}
       </div>
 
-      {/* AI Assistant floating button */}
-      {!aiOpen && (
+      {/* AI Assistant floating button. Admins only (2026-12-10): it reads every
+          person's sales, commission and the P&L to answer questions. */}
+      {!aiOpen && isAdmin && !isPreviewing && (
         <button onClick={function(){setAiOpen(true);}}
           style={{ position:"fixed",bottom:24,right:24,width:56,height:56,borderRadius:16,border:"none",background:"linear-gradient(135deg,var(--purple),var(--cyan))",color:"#FFF",fontSize:24,cursor:"pointer",boxShadow:"0 4px 20px rgba(123,47,255,0.4)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:9999,transition:"transform 0.2s" }}
           onMouseEnter={function(e){e.target.style.transform="scale(1.1)";}}
@@ -1356,7 +1357,7 @@ export default function DialpadDashboard() {
       )}
 
       {/* AI Assistant panel */}
-      <AIAssistant isOpen={aiOpen} onClose={function(){setAiOpen(false);}} />
+      {isAdmin && <AIAssistant isOpen={aiOpen} onClose={function(){setAiOpen(false);}} />}
     </div>
     </ErrorBoundary>
   );
