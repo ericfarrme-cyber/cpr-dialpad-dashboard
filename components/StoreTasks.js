@@ -71,7 +71,8 @@ export default function StoreTasks({ auth, store }) {
   var me = d.me || {};
   var duties = me.duties || [];
   if (!d.can_manage) return <BudgetOnly d={d} />;
-  var canPickStore = isBoss || duties.indexOf("advanced_repair_manager") >= 0;
+  // Every store: admins and the ARM. Other managers work their own store (2026-12-10).
+  var canPickStore = (auth && auth.role === "admin") || duties.indexOf("advanced_repair_manager") >= 0;
   var dutyText = duties.length ? duties.map(function (k) { return d.duty_labels[k] ? d.duty_labels[k].label : k; }).join(" · ") : (isBoss ? (auth.role === "admin" ? "Admin" : "Manager") : "No store duty");
 
   return (

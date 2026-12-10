@@ -31,6 +31,18 @@ import { requireAuth } from "@/lib/auth";
 import { AI_MODEL, isMissingTable } from "@/lib/constants";
 import { indyToday } from "@/lib/review-bonus";
 import { holidaysFor } from "@/lib/store-closures";
+import { callerDuties } from "@/lib/duties-server";
+
+// Which store a caller may see (Eric, 2026-12-10): admins and the Advanced Repair
+// Manager see all three; any other manager sees their own store only. Returns
+// null for "all", a store key, or "" when the manager has no store on file
+// (they then see nothing rather than everything).
+async function cashScope(authResult) {
+  if (authResult.role === "admin") return null;
+  var who = await callerDuties(supabase, authResult);
+  if (who.duties.indexOf("advanced_repair_manager") >= 0) return null;
+  return who.store || "";
+}
 
 export const dynamic = "force-dynamic";
 
@@ -282,12 +294,15 @@ export async function GET(request) {
     if (action === "list") {
       var g2 = await requireAuth(request, { requiredRoles: ["admin", "manager"] });
       if (!g2.authorized) return g2.response;
+      var scope = await cashScope(g2.result);
       var today = indyToday();
       var to = searchParams.get("to") || today;
       var from = searchParams.get("from") || addDays(to, -13);
-      var { data: rows, error: e2 } = await supabase.from("cash_closeouts")
+      var q2 = supabase.from("cash_closeouts")
         .select("*").gte("business_date", from).lte("business_date", to)
         .order("business_date", { ascending: false }).limit(2000);
+      if (scope !== null) q2 = q2.eq("store", scope || "~none~");
+      var { data: rows, error: e2 } = await q2;
       if (e2 && isMissingTable(e2)) return json({ success: true, not_configured: true, rows: [], missing: [] });
       if (e2) return json({ success: false, error: e2.message }, 500);
 
@@ -318,6 +333,7 @@ export async function GET(request) {
       var missing = [];
       for (var d = (from > FEATURE_START ? from : FEATURE_START); d <= to && d < today; d = addDays(d, 1)) {
         STORES.forEach(function(s) {
+          if (scope !== null && s !== scope) return;
           if (have[s + "|" + d] || closed[s + "|" + d] || holidays[d]) return;
           missing.push({ store: s, business_date: d });
         });
@@ -326,7 +342,7 @@ export async function GET(request) {
         success: true, from: from, to: to, today: today, tolerance: TOLERANCE,
         rows: rows || [], missing: missing,
         flagged: (rows || []).filter(function(r) { return r.status === "flagged"; }).length,
-        feature_start: FEATURE_START,
+        feature_start: FEATURE_START, scope_store: scope,
       });
     }
 
@@ -467,6 +483,11 @@ export async function POST(request) {
       if (!id) return json({ success: false, error: "id is required" }, 400);
       var note = String(body.review_note || "").trim();
       if (!note) return json({ success: false, error: "Say what happened — the note is the record." }, 400);
+      var scope3 = await cashScope(g3.result);
+      if (scope3 !== null) {
+        var { data: cur3 } = await supabase.from("cash_closeouts").select("store").eq("id", id).maybeSingle();
+        if (!cur3 || cur3.store !== scope3) return json({ success: false, error: "You can review your own store's close-outs only." }, 403);
+      }
       var { data: rv, error: re } = await supabase.from("cash_closeouts")
         .update({ status: "reviewed", reviewed_by: g3.result.name || g3.result.email, reviewed_at: new Date().toISOString(), review_note: note.slice(0, 1000) })
         .eq("id", id).select("*").single();

@@ -1071,11 +1071,26 @@ export default function DialpadDashboard() {
 
   // Tab visibility by role
   var ADMIN_TABS = TABS.map(function(t){return t.id;});
-  var MANAGER_TABS = TABS.map(function(t){return t.id;});
+  // MANAGER VIEW (Eric, 2026-12-10): Inventory Managers see Call Performance,
+  // Phone Audit, Ticket Compliance and Price & Demand, plus Cash & Controls for
+  // their own store. The Advanced Repair Manager also gets Schedule, Non-Phone
+  // Repair Traffic and Coaching & Training. Everything with pay or profit in it
+  // (Sales & Repairs, Daily Profit, Employees, Reviews, the Morning Brief) is
+  // admin only. The routes enforce the same lines; this only keeps the buttons
+  // honest.
+  var isArmView = !isPreviewing && coachAccess && !(auth && auth.role === "admin");
+  var MANAGER_TABS = ["overview", "audit", "compliance", "price_demand"].concat(isArmView ? ["schedule"] : []);
   var EMPLOYEE_TABS = ["scorecard", "schedule", "compliance", "sales"];
 
   var visibleTabIds = effectiveRole === "employee" ? EMPLOYEE_TABS : effectiveRole === "manager" ? MANAGER_TABS : ADMIN_TABS;
   var visibleTabs = TABS.filter(function(t) { return visibleTabIds.indexOf(t.id) >= 0; });
+  function allowed(id) {
+    if (effectiveRole === "admin") return true;
+    if (id === "coaching") return coachAccess && !isPreviewing;
+    if (visibleTabIds.indexOf(id) >= 0) return true;
+    if (effectiveRole === "manager") return id === "cash" || (id === "advanced_repair_traffic" && isArmView);
+    return false;
+  }
 
   // On role change (e.g. previewing as employee), if the current tab isn't valid for this role, fall back.
   // Coaching is admin-only so non-admins should never land on it.
@@ -1088,11 +1103,10 @@ export default function DialpadDashboard() {
     // "reviews" and "bonuses" are standalone buttons, not TABS entries, so they
     // are not in visibleTabIds — without the exemption the role effect would
     // bounce a manager straight back out of them.
-    var STANDALONE = ["profitability", "admin", "bonuses", "reviews", "promotions", "cash", "attendance", "labor"];
-    if ((activeTab === "coaching" && !coachAccess) || (visibleTabIds.indexOf(activeTab) < 0 && STANDALONE.indexOf(activeTab) < 0 && activeTab !== "coaching")) {
+    if (!allowed(activeTab)) {
       if (visibleTabs.length > 0) setActiveTab(visibleTabs[0].id);
     }
-  }, [effectiveRole]);
+  }, [effectiveRole, coachAccess]);
 
   var loadStoredData = useCallback(async function() {
     try {
@@ -1257,16 +1271,16 @@ export default function DialpadDashboard() {
         {isAdmin && !isPreviewing && (
           <button onClick={function(){setActiveTab("advanced_repairs");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="advanced_repairs"?"var(--yellow)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="advanced_repairs"?"2px solid var(--yellow)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"\uD83D\uDCCB"}</span>Advanced Repair Log</button>
         )}
-        {isAdmin && !isPreviewing && (
+        {(isAdmin || isArmView) && !isPreviewing && (
           <button onClick={function(){setActiveTab("advanced_repair_traffic");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="advanced_repair_traffic"?"var(--cyan)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="advanced_repair_traffic"?"2px solid var(--cyan)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"\uD83D\uDCC8"}</span>Non-Phone Repair Traffic</button>
         )}
         {visibleTabs.slice(1).map(function(tab) {
           return <button key={tab.id} onClick={function(){setActiveTab(tab.id);}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab===tab.id?"var(--text-primary)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab===tab.id?"2px solid var(--purple)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{tab.icon}</span>{tab.label}</button>;
         })}
-        {(isAdmin || (auth && auth.role === "manager")) && !isPreviewing && (
+        {isAdmin && !isPreviewing && (
           <button onClick={function(){setActiveTab("reviews");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="reviews"?"var(--cyan)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="reviews"?"2px solid var(--cyan)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"⭐"}</span>Reviews</button>
         )}
-        {(isAdmin || (auth && auth.role === "manager")) && !isPreviewing && (
+        {isAdmin && !isPreviewing && (
           <button onClick={function(){setActiveTab("promotions");}} style={{ padding:"14px 20px",border:"none",cursor:"pointer",background:"transparent",color:activeTab==="promotions"?"var(--green)":"var(--text-muted)",fontSize:13,fontWeight:600,borderBottom:activeTab==="promotions"?"2px solid var(--green)":"2px solid transparent",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontFamily:"'Space Grotesk',sans-serif" }}><span style={{ fontSize:14 }}>{"🏷"}</span>Promotions</button>
         )}
         {(isAdmin || (auth && auth.role === "manager")) && !isPreviewing && (
@@ -1291,36 +1305,36 @@ export default function DialpadDashboard() {
           ends of the screen, and left every card looking marooned. */}
       <div style={{ padding:28,maxWidth:1600,margin:"0 auto",width:"100%" }}>
         <DataBanner isLive={isLive} isLoading={isLoading} isStored={isStored} lastSync={lastSync} onRefresh={loadStoredData} onLiveRefresh={loadLiveData} />
-        {/* Yesterday at a glance, above whatever tab is open. Managers only. */}
-        {!isPreviewing && (auth && (auth.role === "admin" || auth.role === "manager")) && <MorningBrief onGoProfitability={function(){setActiveTab("profitability");}} onGoBonuses={function(){setActiveTab("bonuses");}} />}
-        {activeTab==="scorecard" && <ScorecardTab storeFilter={storeFilter} viewAs={effectiveRole} viewEmployee={previewEmployee} />}
-        {activeTab==="overview" && <CallPerformanceTab storeFilter={storeFilter} overviewStats={overviewStats} dailyCalls={dailyCalls} hourlyMissed={hourlyMissed} dowData={dowData} callbackData={callbackData} />}
-        {activeTab==="audit" && <AuditTab rawCallData={rawCallData} storeFilter={storeFilter} />}
-        {activeTab==="sales" && <SalesTab viewAs={effectiveRole} viewEmployee={previewEmployee} />}
-        {activeTab==="daily_profit" && <DailyProfitTab />}
-        {activeTab==="compliance" && <ComplianceTab storeFilter={storeFilter} viewAs={effectiveRole} viewEmployee={previewEmployee} />}
-        {activeTab==="price_demand" && <PriceDemandTab storeFilter={storeFilter} />}
-        {activeTab==="insights" && <InsightsTab storeFilter={storeFilter} />}
-        {activeTab==="employees" && isAdmin && !previewRole && (
+        {/* Yesterday at a glance, above whatever tab is open. Admins only (2026-12-10). */}
+        {!isPreviewing && isAdmin && <MorningBrief onGoProfitability={function(){setActiveTab("profitability");}} onGoBonuses={function(){setActiveTab("bonuses");}} />}
+        {activeTab==="scorecard" && allowed("scorecard") && <ScorecardTab storeFilter={storeFilter} viewAs={effectiveRole} viewEmployee={previewEmployee} />}
+        {activeTab==="overview" && allowed("overview") && <CallPerformanceTab storeFilter={storeFilter} overviewStats={overviewStats} dailyCalls={dailyCalls} hourlyMissed={hourlyMissed} dowData={dowData} callbackData={callbackData} />}
+        {activeTab==="audit" && allowed("audit") && <AuditTab rawCallData={rawCallData} storeFilter={storeFilter} />}
+        {activeTab==="sales" && allowed("sales") && <SalesTab viewAs={effectiveRole} viewEmployee={previewEmployee} />}
+        {activeTab==="daily_profit" && allowed("daily_profit") && <DailyProfitTab />}
+        {activeTab==="compliance" && allowed("compliance") && <ComplianceTab storeFilter={storeFilter} viewAs={effectiveRole} viewEmployee={previewEmployee} />}
+        {activeTab==="price_demand" && allowed("price_demand") && <PriceDemandTab storeFilter={storeFilter} />}
+        {activeTab==="insights" && allowed("insights") && <InsightsTab storeFilter={storeFilter} />}
+        {activeTab==="employees" && allowed("employees") && isAdmin && !previewRole && (
           <div style={{ marginBottom: 28 }}>
             <EmployeeBreakdown recordsOnly storeFilter={storeFilter} period={new Date().toLocaleDateString("en-CA", { timeZone: "America/Indiana/Indianapolis" }).slice(0, 7)} />
           </div>
         )}
-        {activeTab==="employees" && <EmployeeTab storeFilter={storeFilter} />}
-        {activeTab==="schedule" && <ScheduleTab storeFilter={storeFilter} />}
-        {activeTab==="profitability" && <ProfitabilityTab />}
-        {activeTab==="coaching" && coachAccess && !isPreviewing && <CoachingTraining />}
-        {activeTab==="leaderboard" && <LeaderboardTab />}
-        {activeTab==="callquality" && <CallQualityTab />}
-        {activeTab==="advanced_repairs" && <AdvancedRepairsTab />}
-        {activeTab==="advanced_repair_traffic" && <AdvancedRepairTrafficSummary />}
-        {activeTab==="bonuses" && isAdmin && !isPreviewing && <BonusesTab />}
-        {activeTab==="reviews" && <ReviewsTab />}
-        {activeTab==="promotions" && <PromotionsTab />}
-        {activeTab==="cash" && <CashControlsTab />}
-        {activeTab==="attendance" && isAdmin && <AttendanceTab />}
-        {activeTab==="labor" && isAdmin && <LaborTab />}
-        {activeTab==="admin" && <AdminTab onPreview={function(role, name, store){
+        {activeTab==="employees" && allowed("employees") && <EmployeeTab storeFilter={storeFilter} />}
+        {activeTab==="schedule" && allowed("schedule") && <ScheduleTab storeFilter={storeFilter} />}
+        {activeTab==="profitability" && allowed("profitability") && <ProfitabilityTab />}
+        {activeTab==="coaching" && allowed("coaching") && coachAccess && !isPreviewing && <CoachingTraining />}
+        {activeTab==="leaderboard" && allowed("leaderboard") && <LeaderboardTab />}
+        {activeTab==="callquality" && allowed("callquality") && <CallQualityTab />}
+        {activeTab==="advanced_repairs" && allowed("advanced_repairs") && <AdvancedRepairsTab />}
+        {activeTab==="advanced_repair_traffic" && allowed("advanced_repair_traffic") && <AdvancedRepairTrafficSummary />}
+        {activeTab==="bonuses" && allowed("bonuses") && isAdmin && !isPreviewing && <BonusesTab />}
+        {activeTab==="reviews" && allowed("reviews") && <ReviewsTab />}
+        {activeTab==="promotions" && allowed("promotions") && <PromotionsTab />}
+        {activeTab==="cash" && allowed("cash") && <CashControlsTab />}
+        {activeTab==="attendance" && allowed("attendance") && isAdmin && <AttendanceTab />}
+        {activeTab==="labor" && allowed("labor") && isAdmin && <LaborTab />}
+        {activeTab==="admin" && allowed("admin") && <AdminTab onPreview={function(role, name, store){
           setPreviewRole(role === "admin" ? null : role);
           setPreviewEmployee(role === "employee" ? name : "");
           setPreviewStore(store || "");

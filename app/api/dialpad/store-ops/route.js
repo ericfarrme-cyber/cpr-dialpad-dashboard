@@ -141,7 +141,9 @@ function reportState(reports, store, now) {
 }
 
 function canApprove(who) { return who.role === "admin" || who.duties.indexOf("advanced_repair_manager") >= 0; }
-function canSeeAll(who) { return who.role === "admin" || who.role === "manager" || who.duties.indexOf("advanced_repair_manager") >= 0; }
+// Every store: admins and the ARM. Any other manager works their own store only
+// (Eric, 2026-12-10: Inventory Managers get their own store's view).
+function canSeeAll(who) { return who.role === "admin" || who.duties.indexOf("advanced_repair_manager") >= 0; }
 // Damage/shrinkage and expenses for a store: manager role and above (Matt,
 // 2026-12-10), plus the ARM, who approves them anyway.
 function canWorkStore(who, store) {
