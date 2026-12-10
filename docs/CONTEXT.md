@@ -1917,6 +1917,30 @@ and give recommendations"*, then *"Yes migration is ran, go"* (that was `migrati
     **Device Technician** duty (no permissions); **est. yearly = avg payroll cost/hr × 36 × 52**, blurred
     with pay (Total Expense, so it includes employer taxes — labelled).
 
+10bu. **Who sees what — LOCKED DOWN 2026-12-10** (`a6017ad`, `4aa2dd9`, `cf52193`; Eric: *"I dont want anyone
+besides matt and I seeing the bonus ledger. Inventory managers/Duncan should have their own set of views"*, then
+*"build that and lock down the routes"*). `migration_coaching_training.sql` run by Eric the same afternoon.
+  • **Routes that answered anyone with the URL are closed** (`lib/route-gate.js`): sales GET signed in (My
+    Performance reads its own paycheck), POST admin; scorecard GET signed in, **`?view=tv`** is the public slice
+    the shop TV reads (name, store, accessory GP, repair/cleaning counts, ticket score); daily-profit and
+    profitability admin; tier-history streaks signed in, queue/history/POST admin (POST was wide open); bonuses
+    admin only. In-process calls (bonuses/tier-history → scorecard/sales) carry a per-process key. Verified:
+    401 on all of them unauthenticated, TV rankings render signed out, Sales/Daily Profit/Bonus Ledger ($3,501,
+    every programme computed) render for an admin.
+  • **The browser attaches the session to every same-origin `/api/` fetch** (`AuthProvider` wraps `fetch`), so
+    the ~40 plain `fetch("/api/...")` calls keep working. A NEW route can therefore require sign-in without
+    touching its callers — but a page not under `AuthProvider` (the TV) sends nothing.
+  • **Views.** Admin (Eric, Matt): everything. Manager (Inventory Managers): Call Performance, Phone Audit, Ticket
+    Compliance, Price & Demand, Cash & Controls **own store**, store dashboard + Store Tasks **own store**. ARM
+    (Duncan) adds Schedule, Non-Phone Repair Traffic, Coaching & Training and all three stores. Sales & Repairs,
+    Daily Profit, Insights, Employees, Reviews, Promotions, Bonus Ledger and the **Morning Brief** are admin only
+    — Duncan's expense/inventory notices now come from the store-dashboard banner and Store Tasks.
+  • ⚠ **Still open:** a signed-in EMPLOYEE can read every person's sales/commission from the sales route (the
+    screen shows only their own). Fix is per-person scoping in `sales/route.js` (payroll file). And **Alec's login
+    is `employee`** — he gets the Inventory Manager view only once his role is set to manager.
+  • `weekly-goal` HTTP-calls `/api/dialpad/scorecard` from the server (gotcha #1) and was already broken; now it
+    would also be refused. Not changed.
+
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
 12. **Console demand analytics.** Keyword/device extraction from call transcripts ("how many PS5 opportunity calls in Indy this month?") surfaced on the Advanced Repair tab → answers whether the constraint is call volume (marketing) vs conversion (pricing/turnaround/phone skills).
@@ -1970,6 +1994,8 @@ and give recommendations"*, then *"Yes migration is ran, go"* (that was `migrati
 ---
 
 ## 8. Recent changes log
+- **2026-12-10 (later)** — **Locked down** (§ 10bu): Bonus Ledger admin only; five routes that served pay and
+  profit to anyone with the URL now need a login; Inventory Managers and the ARM get their own views.
 - **2026-12-10** — **Matt's 12-10 list** (§ 10bt): Company Directory, Coaching & Training (levels with
   sign-offs), manager-only damage/shrinkage + expenses with categories and ask-before-buying, board
   best-to-worst, phone, Device Technician, yearly estimate. One migration for Eric.
