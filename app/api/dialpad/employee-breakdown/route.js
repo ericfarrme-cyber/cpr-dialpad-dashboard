@@ -49,6 +49,7 @@ import { holidaysFor } from "@/lib/store-closures";
 import { creditRowsFor, storeGainsByMonth, dedupeListings } from "@/lib/review-bonus";
 import { loadCreditDecisions } from "@/lib/review-decisions";
 import { DUTY_KEYS } from "@/lib/store-ops";
+import { levelInfo } from "@/lib/training";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +62,8 @@ var CLOSEOUT_COUNT_FROM = "2026-12-03";
 var RECORDS_MIGRATION = "sql/migration_employee_records.sql";
 var MARK_LEVELS = ["coaching", "verbal", "written", "final"];
 var OPS_MIGRATION = "sql/migration_store_ops.sql";
+// Phone, training level and coaching notes (Matt, 2026-12-10).
+var COACH_MIGRATION = "sql/migration_coaching_training.sql";
 // AVERAGE PAY (Matt, 2026-12-09: "Average wage based on 3-month running ADP pay
 // stubs (includes wage + bonus)"; Eric: "compute payroll based on what you have
 // already"). Read from payroll_lines -- the uploaded payroll the Labor tab uses --
@@ -180,7 +183,16 @@ export async function GET(request) {
     }
 
     // ── employee records + disciplinary marks (new tables: a missing one degrades) ──
-    var recordsUnavailable = null, recBy = {}, marksBy = {}, opsFieldsUnavailable = null;
+    var recordsUnavailable = null, recBy = {}, marksBy = {}, opsFieldsUnavailable = null, phoneUnavailable = false;
+    // Training level + coaching notes, entered on Coaching & Training. New tables:
+    // missing ones degrade to nothing shown.
+    var trainBy = {}, coachNotesBy = {};
+    var trq = await supabase.from("employee_training").select("employee, level, board_capable");
+    if (trq.error) { if (!isMissingTable(trq.error)) throw new Error("employee_training: " + trq.error.message); }
+    else (trq.data || []).forEach(function (t) { trainBy[t.employee] = { level: t.level, title: t.level ? levelInfo(t.level).title : null, board_capable: !!t.board_capable }; });
+    var cnq = await supabase.from("employee_notes").select("id, employee, note_date, kind, body, recorded_by").order("note_date", { ascending: false }).order("id", { ascending: false });
+    if (cnq.error) { if (!isMissingTable(cnq.error)) throw new Error("employee_notes: " + cnq.error.message); }
+    else (cnq.data || []).forEach(function (n) { (coachNotesBy[n.employee] = coachNotesBy[n.employee] || []).push(n); });
     var rec = await supabase.from("employee_records").select("*");
     if (rec.error) {
       if (!isMissingTable(rec.error)) throw new Error("employee_records: " + rec.error.message);
@@ -196,6 +208,7 @@ export async function GET(request) {
       }
       opsFieldsUnavailable = (rec.data || []).length > 0 && !("duties" in rec.data[0])
         ? "Run " + OPS_MIGRATION + " in Supabase to turn on duties, benefits, emergency contact and offer letters." : null;
+      phoneUnavailable = (rec.data || []).length > 0 && !("phone" in rec.data[0]);
       var mk = await supabase.from("employee_discipline").select("*").order("mark_date", { ascending: false }).order("id", { ascending: false });
       if (mk.error) {
         if (!isMissingTable(mk.error)) throw new Error("employee_discipline: " + mk.error.message);
@@ -214,6 +227,8 @@ export async function GET(request) {
         avg_pay: avgPayBy[r.name] || null,
         start_date: recBy[r.name] ? (recBy[r.name].start_date || null) : null,
         marks: marksBy[r.name] || [],
+        training: trainBy[r.name] || null,
+        coach_notes: coachNotesBy[r.name] || [],
         accessories: { sales: 0, gp: 0, units: 0 },
         gp: { month: 0, tickets: 0, rate_window_gp: 0 },
         hours: { month: 0, rate_window: 0 },
@@ -417,7 +432,7 @@ export async function GET(request) {
       rules: { notes_window_days: NOTES_WINDOW, late_after_min: LATE_AFTER_MIN, attendance_windows: ATTENDANCE_WINDOWS, closeouts_counted_from: CLOSEOUT_COUNT_FROM, mark_levels: MARK_LEVELS },
       gp_rate_window: { from: mStart, to: rateEnd < mStart ? null : rateEnd },
       accessories_imported_at: accImportedAt, accessories_unresolved_rows: accUnresolved,
-      records_unavailable: recordsUnavailable, ops_fields_unavailable: opsFieldsUnavailable,
+      records_unavailable: recordsUnavailable, ops_fields_unavailable: opsFieldsUnavailable, phone_unavailable: phoneUnavailable,
       avg_pay_unavailable: avgPayUnavailable, avg_pay_days: AVG_PAY_DAYS,
       duty_keys: DUTY_KEYS,
       attendance_error: attendanceError, reviews_error: reviewsError, closeouts_unavailable: closeoutsUnavailable,
@@ -486,6 +501,7 @@ export async function POST(request) {
       }
       if (has("health_care")) row.health_care = text(r.health_care, 200);
       if (has("pto")) row.pto = text(r.pto, 200);
+      if (has("phone")) row.phone = text(r.phone, 40);
       if (has("work_email")) {
         var we = text(r.work_email, 120);
         if (we && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(we)) return json({ success: false, error: "That work email does not look right." }, 400);
@@ -503,7 +519,7 @@ export async function POST(request) {
       var up = await supabase.from("employee_records").upsert(row, { onConflict: "employee" }).select("*").single();
       if (up.error) {
         if (isMissingTable(up.error)) return missing();
-        if (missingCol(up.error)) return json({ success: false, error: "Run " + OPS_MIGRATION + " in Supabase first -- the new employee fields are not there yet." }, 503);
+        if (missingCol(up.error)) return json({ success: false, error: "Run " + (row.phone !== undefined ? COACH_MIGRATION + " (and " + OPS_MIGRATION + " if it has not been run)" : OPS_MIGRATION) + " in Supabase first -- the new employee fields are not there yet." }, 503);
         throw new Error(up.error.message);
       }
       return json({ success: true, record: up.data });

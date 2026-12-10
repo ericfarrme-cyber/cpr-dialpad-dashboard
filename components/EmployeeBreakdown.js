@@ -181,7 +181,10 @@ function buildModel(bd, scs, periods) {
       patterns: CATS.map(function (c) { return ratings[c.key].pattern; }).filter(Boolean),
     };
   });
-  people.sort(function (x, y) { return y.weight - x.weight || (x.overall == null ? 1 : 0) - (y.overall == null ? 1 : 0) || (x.overall || 0) - (y.overall || 0) || x.name.localeCompare(y.name); });
+  // Matt, 2026-12-10: "relist from highest rank to the top-left and worst to the
+  // bottom-right". The grid fills left to right, so this is overall score, high to
+  // low; nobody-scored-yet goes last. Warnings still show on every card.
+  people.sort(function (x, y) { return (x.overall == null ? 1 : 0) - (y.overall == null ? 1 : 0) || (y.overall || 0) - (x.overall || 0) || y.weight - x.weight || x.name.localeCompare(y.name); });
   return { people: people, teamGpHour: teamGpHour, bd: bd, periods: periods, scs: scs };
 }
 
@@ -388,7 +391,7 @@ export default function EmployeeBreakdown({ period, scorecard, storeFilter, open
         <div>
           <div style={{ color: "var(--text-secondary)", fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase", fontWeight: 700 }}>{monthName(period)}</div>
           <h2 style={{ color: "var(--text-primary)", fontSize: 22, fontWeight: 800, margin: "4px 0 2px", letterSpacing: "-.01em" }}>{recordsOnly ? "Employment info" : view === "stores" ? "Store breakdown" : "Team breakdown"}</h2>
-          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{recordsOnly ? "Position, duties, pay, benefits, contacts and offer letters. Click a person to view or edit. Admins only." : view === "stores" ? "The three stores side by side: profit, hours, efficiency, phones, reviews and the cash log." : "Everyone on the roster, the biggest warnings first. Click a person for the full breakdown."}</div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{recordsOnly ? "Position, duties, pay, benefits, contacts and offer letters. Click a person to view or edit. Admins only." : view === "stores" ? "The three stores side by side: profit, hours, efficiency, phones, reviews and the cash log." : "Everyone on the roster, highest overall score at the top left down to the lowest at the bottom right. Click a person for the full breakdown."}</div>
         </div>
         {model && !recordsOnly && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -664,6 +667,8 @@ function PersonDetail({ p, model, period, reload }) {
             {!raw.bonus_eligible && <span style={{ padding: "3px 10px", borderRadius: 999, background: "var(--bg-card)", border: "1px solid var(--border)" }}>Salaried</span>}
             <span style={{ padding: "3px 10px", borderRadius: 999, background: tint(lv.color, 14), color: lv.color, fontWeight: 800 }}>{lv.label}</span>
             {((raw.record && raw.record.duties) || []).map(function (d) { return <Pill key={d} color={DUTY_COLOR[d] || "var(--cyan)"}>{DUTY_LABEL[d] || d}</Pill>; })}
+            {raw.training && raw.training.level ? <Pill color="var(--pink)">L{raw.training.level} · {raw.training.title}</Pill> : null}
+            {raw.training && raw.training.board_capable ? <Pill color="var(--orange)">🔬 Board-level</Pill> : null}
             <button className="eb-btn" onClick={function () { var el = document.getElementById("eb-employment"); if (el) el.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" }); }}
               style={{ padding: "3px 11px", borderRadius: 999, border: "1px solid " + tint("var(--purple)", 45), background: tint("var(--purple)", 10), color: "var(--purple)", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>Employment info ↓</button>
           </div>
@@ -732,6 +737,7 @@ function PersonDetail({ p, model, period, reload }) {
       <Employment p={p} bd={bd} reload={reload} />
 
       <Discipline p={p} bd={bd} reload={reload} />
+      <CoachNotes p={p} />
 
       <div style={{ marginTop: 28, color: "var(--text-muted)", fontSize: 11, lineHeight: 1.6 }}>
         Scores and ranks are the Store Scorecard's own. Accessory figures are the Sales & Repairs import{bd.accessories_imported_at ? " (last imported " + new Date(bd.accessories_imported_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + ")" : ""}. Profit is credited to whoever repaired the ticket. Read {new Date(bd.generated_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.
@@ -798,8 +804,12 @@ function TenureLine({ p, bd }) {
   );
 }
 
-var DUTY_LABEL = { advanced_repair_manager: "Advanced Repair Manager", inventory_manager: "Inventory Manager" };
-var DUTY_COLOR = { advanced_repair_manager: "var(--purple)", inventory_manager: "var(--cyan)" };
+var DUTY_LABEL = { advanced_repair_manager: "Advanced Repair Manager", inventory_manager: "Inventory Manager", device_technician: "Device Technician" };
+var DUTY_COLOR = { advanced_repair_manager: "var(--purple)", inventory_manager: "var(--cyan)", device_technician: "var(--green)" };
+// Estimated yearly gross (Matt, 2026-12-10): the "real" average hourly cost from
+// uploaded payroll x 36 hours a week (full time) x 52 weeks.
+var FULL_TIME_HOURS = 36;
+function yearlyFromHourly(h) { return h == null || !isFinite(h) ? null : Math.round(h * FULL_TIME_HOURS * 52); }
 function fileToB64(file) {
   return new Promise(function (res, rej) {
     var fr = new FileReader();
@@ -831,8 +841,9 @@ function AvgPay({ a, bd, showPay, toggle }) {
         {a.per_hour != null && <div><div style={Object.assign({ color: "var(--text-primary)", fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums" }, blur)}>{money(a.per_hour, 2)}</div><div style={{ color: "var(--text-secondary)", fontSize: 11 }}>per hour worked</div></div>}
         {a.per_week != null && <div><div style={Object.assign({ color: "var(--text-primary)", fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums" }, blur)}>{money(a.per_week)}</div><div style={{ color: "var(--text-secondary)", fontSize: 11 }}>per week</div></div>}
         <div><div style={Object.assign({ color: "var(--text-primary)", fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums" }, blur)}>{money(a.total)}</div><div style={{ color: "var(--text-secondary)", fontSize: 11 }}>total{a.hours ? " · " + Math.round(a.hours) + " hrs" : ""}</div></div>
+        {a.per_hour != null && <div style={{ paddingLeft: 18, borderLeft: "1px solid var(--border-light)" }}><div style={Object.assign({ color: "var(--purple)", fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums" }, blur)}>{money(yearlyFromHourly(a.per_hour))}</div><div style={{ color: "var(--text-secondary)", fontSize: 11 }}>est. per year · {FULL_TIME_HOURS} hrs/wk</div></div>}
       </div>
-      <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 8, lineHeight: 1.45 }}>From the payroll uploaded on the Profitability tab: wages plus any bonus paid through payroll, plus employer taxes — what this person costs, not their wage rate.{a.periods < 3 ? " Fills in as more payrolls are uploaded." : ""}</div>
+      <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 8, lineHeight: 1.45 }}>From the payroll uploaded on the Profitability tab: wages plus any bonus paid through payroll, plus employer taxes — what this person costs, not their wage rate. The yearly estimate is that hourly figure × {FULL_TIME_HOURS} hours a week (full time) × 52 weeks.{a.periods < 3 ? " Fills in as more payrolls are uploaded." : ""}</div>
     </div>
   );
 }
@@ -861,6 +872,7 @@ function Employment({ p, bd, reload }) {
       health_care: r.health_care || "", pto: r.pto || "", work_email: r.work_email || "",
       emergency_name: r.emergency_name || "", emergency_relation: r.emergency_relation || "", emergency_phone: r.emergency_phone || "",
     });
+    if (!opsOff && !bd.phone_unavailable) f.phone = r.phone || "";
     setForm(f); setErr(null); setEditing(true);
   }
   function set(k, v) { setForm(Object.assign({}, form, (function () { var o = {}; o[k] = v; return o; })())); }
@@ -923,7 +935,7 @@ function Employment({ p, bd, reload }) {
                     style={{ padding: "7px 13px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 700, border: "1px solid " + (on ? DUTY_COLOR[d] : "var(--border)"), background: on ? tint(DUTY_COLOR[d], 18) : "transparent", color: on ? DUTY_COLOR[d] : "var(--text-secondary)" }}>{on ? "✓ " : ""}{DUTY_LABEL[d]}</button>;
                 })}
               </div>
-              <span style={{ display: "block", color: "var(--text-muted)", fontSize: 11, marginTop: 5 }}>On top of their position. An Inventory Manager files their home store's damage &amp; shrinkage report every two weeks and logs its expenses; the Advanced Repair Manager approves expenses over budget.</span>
+              <span style={{ display: "block", color: "var(--text-muted)", fontSize: 11, marginTop: 5 }}>On top of their position. An Inventory Manager is the store's inventory lead (filing the damage &amp; shrinkage report and logging expenses also needs a manager login); the Advanced Repair Manager approves expenses over budget and runs Coaching &amp; Training; Device Technician is a label with no extra permissions yet.</span>
             </div>
           )}
           {!opsOff && <Field label="Home store" hint="Which store their inventory duties cover">
@@ -933,6 +945,7 @@ function Employment({ p, bd, reload }) {
             </select>
           </Field>}
           {!opsOff && <Field label="Work email"><input style={inputStyle} type="email" value={form.work_email} onChange={function (e) { set("work_email", e.target.value); }} placeholder="name@cpr-stores.com" /></Field>}
+          {!opsOff && !bd.phone_unavailable && <Field label="Phone" hint="Shown on the Company Directory to everyone in the company"><input style={inputStyle} inputMode="tel" value={form.phone} onChange={function (e) { set("phone", e.target.value); }} placeholder="(317) 555-0100" /></Field>}
 
           <SubHead>Pay</SubHead>
           <Field label="Gross pay">
@@ -1018,7 +1031,8 @@ function Employment({ p, bd, reload }) {
                   </>
                 ) : <div style={{ color: "var(--text-muted)", fontSize: 16, fontWeight: 800, marginTop: 6 }}>Not recorded</div>}
               </div>
-              <Info label="Work email" value={r.work_email ? <a href={"mailto:" + r.work_email} style={{ color: "var(--cyan)", fontSize: 13.5, wordBreak: "break-all" }}>{r.work_email}</a> : "Not set"} muted={!r.work_email} />
+              <Info label="Work email" value={r.work_email ? <a href={"mailto:" + r.work_email} style={{ color: "var(--cyan)", fontSize: 13.5, wordBreak: "break-all" }}>{r.work_email}</a> : "Not set"} muted={!r.work_email}
+                note={bd.phone_unavailable ? null : r.phone ? <a href={"tel:" + r.phone} style={{ color: "var(--cyan)", fontWeight: 700 }}>📞 {r.phone}</a> : "No phone on file"} />
             </div>
             <div className="eb-grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div className="eb-section" style={tile}>
@@ -1076,6 +1090,30 @@ function Employment({ p, bd, reload }) {
     <Section id="eb-employment" title="Employment" sub={r.updated_by ? "Last updated by " + r.updated_by + " · " + new Date(r.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Position, duties, pay, benefits and contacts. Admins only; never sent to the AI."} delay={340} right={right}>
       {body}
       {!editing && r.notes ? <div style={{ marginTop: 10, color: "var(--text-body)", fontSize: 12.5 }}>{r.notes}</div> : null}
+    </Section>
+  );
+}
+
+// Notes recorded on Coaching & Training (Matt, 2026-12-10: "As information is
+// updated here, it should automatically update the full breakdown"). Read-only
+// here; they are added and removed on that tab.
+function CoachNotes({ p }) {
+  var notes = p.raw.coach_notes || [];
+  if (!notes.length) return null;
+  var K = { note: ["📝", "var(--text-secondary)"], lateness: ["⏰", "var(--orange)"], praise: ["🌟", "var(--green)"] };
+  return (
+    <Section title="Coaching notes" sub="Added on Coaching & Training." delay={420}>
+      <div style={{ display: "grid", gap: 2 }}>
+        {notes.slice(0, 12).map(function (n) {
+          var k = K[n.kind] || K.note;
+          return <div key={n.id} style={{ display: "grid", gridTemplateColumns: "96px 22px minmax(0, 1fr)", gap: 8, padding: "8px 0", borderTop: "1px solid var(--border-light)", fontSize: 13 }}>
+            <span style={{ color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>{longDay(n.note_date)}</span>
+            <span>{k[0]}</span>
+            <span style={{ color: "var(--text-body)" }}>{n.body}<span style={{ color: "var(--text-muted)", fontSize: 11 }}> · {n.recorded_by}</span></span>
+          </div>;
+        })}
+        {notes.length > 12 && <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>Showing 12 of {notes.length}. The rest are on Coaching &amp; Training.</div>}
+      </div>
     </Section>
   );
 }
@@ -1205,7 +1243,7 @@ function TeamRecords({ model, list, onOpen }) {
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontVariantNumeric: "tabular-nums" }}>
           <thead><tr>
-            {["Employee", "Position", "Duties", "Hired as", "Promoted", "Started", "Tenure", "Gross pay", "Avg pay / hr · 3 mo", "Last raise", "Marks · 12 mo"].map(function (h) { return <th key={h} style={th}>{h}</th>; })}
+            {["Employee", "Position", "Duties", "Hired as", "Promoted", "Started", "Tenure", "Gross pay", "Avg pay / hr · 3 mo", "Est. yearly · " + FULL_TIME_HOURS + " h/wk", "Last raise", "Marks · 12 mo"].map(function (h) { return <th key={h} style={th}>{h}</th>; })}
           </tr></thead>
           <tbody>
             {list.map(function (p) {
@@ -1224,6 +1262,7 @@ function TeamRecords({ model, list, onOpen }) {
                   <td style={td}>{r.start_date ? tenure(r.start_date, bd.today) : "—"}</td>
                   <td style={Object.assign({}, td, { fontWeight: 700, color: "var(--text-primary)" })}>{pay ? <span style={{ filter: showPay ? "none" : "blur(6px)", transition: "filter .25s" }}>{pay}</span> : "—"}</td>
                   <td style={Object.assign({}, td, { fontWeight: 700, color: "var(--text-primary)" })}>{p.raw.avg_pay && p.raw.avg_pay.per_hour != null ? <span style={{ filter: showPay ? "none" : "blur(6px)", transition: "filter .25s" }}>{money(p.raw.avg_pay.per_hour, 2)}</span> : "—"}</td>
+                  <td style={Object.assign({}, td, { fontWeight: 700, color: "var(--purple)" })}>{p.raw.avg_pay && p.raw.avg_pay.per_hour != null ? <span style={{ filter: showPay ? "none" : "blur(6px)", transition: "filter .25s" }}>{money(yearlyFromHourly(p.raw.avg_pay.per_hour))}</span> : "—"}</td>
                   <td style={td}>{r.last_raise_on ? longDay(r.last_raise_on) : "—"}</td>
                   <td style={td}>{recent.length ? <Pill color={LEVELS[LEVEL_ORDER[top]].color}>{recent.length} · {LEVELS[LEVEL_ORDER[top]].label}</Pill> : <span style={{ color: "var(--green)", fontWeight: 700 }}>None</span>}</td>
                 </tr>
