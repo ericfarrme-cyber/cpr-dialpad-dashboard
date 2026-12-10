@@ -465,7 +465,12 @@ export default function AdminTab({ onPreview }) {
                   </div>
                 </div>
                 <div style={{ display:"flex",gap:6,alignItems:"center" }}>
-                  {!isCurrentUser && u.role !== "admin" && (
+                  {!isCurrentUser && u.role === "manager" && (
+                    <span title="Managers always open the main dashboard with the manager view" style={{ padding:"5px 12px",borderRadius:6,border:"1px solid #4ADE8033",background:"#4ADE8012",color:"var(--green)",fontSize:10,display:"flex",alignItems:"center",gap:4 }}>
+                      <span style={{ width:8,height:8,borderRadius:"50%",background:"var(--green)" }} />Manager view
+                    </span>
+                  )}
+                  {!isCurrentUser && u.role === "employee" && (
                     <button onClick={function(){handleUpdate(u.id, { dashboard_access: !u.dashboard_access });}}
                       style={{ padding:"5px 12px",borderRadius:6,border:"1px solid "+(u.dashboard_access?"#4ADE8033":"var(--border)"),background:u.dashboard_access?"#4ADE8012":"transparent",color:u.dashboard_access?"var(--green)":"var(--text-muted)",fontSize:10,cursor:"pointer",display:"flex",alignItems:"center",gap:4 }}>
                       <span style={{ width:8,height:8,borderRadius:"50%",background:u.dashboard_access?"var(--green)":"var(--text-muted)" }} />
