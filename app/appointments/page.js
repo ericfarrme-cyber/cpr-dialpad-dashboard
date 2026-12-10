@@ -6,6 +6,7 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import { useTheme, ThemeToggle } from "@/components/ThemeProvider";
 import MyPerformanceTab from "@/components/MyPerformanceTab";
 import StoreTasks from "@/components/StoreTasks";
+import CompanyDirectory from "@/components/CompanyDirectory";
 import AdvancedRepairsWidget from "@/components/AdvancedRepairsWidget";
 import { STORES } from "@/lib/constants";
 import TVLink from "@/components/TVLink";
@@ -106,16 +107,25 @@ function StoreDashboard() {
   var canBlankForm = auth && (auth.role === "admin" || auth.role === "manager");
   var [store, setStore] = useState("fishers");
   var [section, setSection] = useState("overview");
-  // Store Tasks shows for managers, admins and anyone holding a store duty
-  // (Inventory Manager, Advanced Repair Manager) -- the route decides who that is.
-  var [hasTasks, setHasTasks] = useState(false);
+  // Store Tasks shows for everyone since 2026-12-10 (Matt): managers and up work
+  // it, everyone else sees the store's budget, spent and left. The route decides.
+  var hasTasks = !!auth;
+  // Ask-before-buying requests waiting on the Area Manager / ARM (Matt: "the
+  // system must prompt a message to the ARM or AM"). Shown as a banner on every
+  // section of this page, to the people who can approve.
+  var [waitingBuys, setWaitingBuys] = useState([]);
   useEffect(function() {
     if (!auth || !auth.authFetch) return;
-    if (auth.role === "admin" || auth.role === "manager") { setHasTasks(true); return; }
-    auth.authFetch("/api/dialpad/store-ops?action=my_tasks").then(function(r) { return r.json(); })
-      .then(function(j) { setHasTasks(!!(j && j.me && j.me.duties && j.me.duties.length)); })
-      .catch(function() { setHasTasks(false); });
-  }, [auth && auth.role]);
+    var alive = true;
+    function poll() {
+      auth.authFetch("/api/dialpad/store-ops?action=my_tasks").then(function(r) { return r.json(); })
+        .then(function(j) { if (alive) setWaitingBuys(j && j.can_approve && Array.isArray(j.waiting) ? j.waiting : []); })
+        .catch(function() {});
+    }
+    poll();
+    var t = setInterval(poll, 5 * 60 * 1000);
+    return function() { alive = false; clearInterval(t); };
+  }, [auth && auth.role, section]);
   var [loading, setLoading] = useState(true);
 
   // Data states
@@ -768,10 +778,24 @@ function StoreDashboard() {
 
         {/* Section nav */}
         <div style={{ display:"flex",gap:4,marginBottom:24 }}>
-          {[{id:"overview",label:"\uD83C\uDFEA Store Overview"},{id:"appointments",label:"\uD83D\uDCC5 Appointments"},{id:"reviews",label:"\u2B50 Reviews & SEO"},{id:"analytics",label:"\uD83D\uDCCA Analytics"},{id:"performance",label:"\uD83C\uDFAF My Performance"}].concat(hasTasks ? [{id:"tasks",label:"\uD83E\uDDF0 Store Tasks"}] : []).map(function(v) {
-            return <button key={v.id} onClick={function(){setSection(v.id);}} style={{ padding:"10px 18px",borderRadius:8,border:"none",cursor:"pointer",background:section===v.id?"#7B2FFF22":"var(--bg-card)",color:section===v.id?"var(--purple)":"var(--text-secondary)",fontSize:13,fontWeight:600 }}>{v.label}</button>;
+          {/* Matt, 2026-12-10: "Reviews & SEO" and "Analytics" removed for now (the
+              sections stay in the code, unreachable); Company Directory added. */}
+          {[{id:"overview",label:"\uD83C\uDFEA Store Overview"},{id:"appointments",label:"\uD83D\uDCC5 Appointments"},{id:"performance",label:"\uD83C\uDFAF My Performance"}].concat(hasTasks ? [{id:"tasks",label:"\uD83E\uDDF0 Store Tasks"}] : []).concat([{id:"directory",label:"\uD83D\uDCC7 Company Directory",wip:true}]).map(function(v) {
+            return <button key={v.id} onClick={function(){setSection(v.id);}} style={{ padding:"10px 18px",borderRadius:8,border:"none",cursor:"pointer",background:section===v.id?"#7B2FFF22":"var(--bg-card)",color:section===v.id?"var(--purple)":"var(--text-secondary)",fontSize:13,fontWeight:600,display:"flex",alignItems:"center",gap:6 }}>{v.label}{v.wip && <span style={{ fontSize:9,fontWeight:800,letterSpacing:".08em",padding:"2px 6px",borderRadius:999,background:"var(--bg-card-inner)",color:"var(--orange)" }}>WIP</span>}</button>;
           })}
         </div>
+
+        {waitingBuys.length > 0 && section !== "tasks" && (
+          <div role="alert" style={{ display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",marginBottom:18,padding:"12px 16px",borderRadius:12,border:"1px solid color-mix(in srgb, var(--orange) 45%, transparent)",background:"color-mix(in srgb, var(--orange) 10%, transparent)" }}>
+            <span style={{ fontSize:18 }}>{"\uD83D\uDED2"}</span>
+            <span style={{ flex:1,minWidth:220,color:"var(--text-body)",fontSize:13 }}>
+              <b style={{ color:"var(--orange)" }}>{waitingBuys.length === 1 ? "1 purchase is" : waitingBuys.length + " purchases are"} waiting for your approval</b>{" \u2014 "}
+              {waitingBuys.slice(0, 3).map(function(x) { return String(x.entered_by || "Someone").split(" ")[0] + " (" + (STORES[x.store] ? STORES[x.store].name.replace("CPR ", "") : x.store) + ", $" + Number(x.amount).toFixed(2) + ")"; }).join(", ")}
+              {waitingBuys.length > 3 ? " and " + (waitingBuys.length - 3) + " more" : ""}. Message them first, then approve or decline.
+            </span>
+            <button onClick={function(){ setSection("tasks"); }} style={{ padding:"8px 14px",borderRadius:9,border:"none",background:"var(--orange)",color:"#fff",fontWeight:800,fontSize:12.5,cursor:"pointer" }}>Review</button>
+          </div>
+        )}
 
         {/* ═══ OVERVIEW SECTION ═══ */}
         {section === "overview" && (
@@ -2156,6 +2180,11 @@ function StoreDashboard() {
         {/* ═══ STORE TASKS (duties) ═══ */}
         {section === "tasks" && hasTasks && (
           <StoreTasks auth={auth} store={store} />
+        )}
+
+        {/* ═══ COMPANY DIRECTORY (WIP, Matt 2026-12-10) ═══ */}
+        {section === "directory" && (
+          <CompanyDirectory auth={auth} store={store} />
         )}
 
       </div>
