@@ -1853,9 +1853,11 @@ and give recommendations"*, then *"Yes migration is ran, go"* (that was `migrati
     emergency contact, offer letter in private `employee-docs` bucket with AI-read responsibilities (prompt
     excludes pay terms). "Employment info ↓" button in the drawer header; duties + last raise in Team records.
     None of it goes to the AI overview.
-  • ⚠ **Needs `sql/migration_store_ops.sql` pasted.** Until then Store Tasks, store contacts and the new employee
-    fields say so (verified on production). After it: assign duties (Alyssa = IM Fishers, Luke = IM Indy, Alec =
-    IM Bloomington, Duncan = ARM, per the 11-16 meeting) and type the store phones/emails.
+  • **`sql/migration_store_ops.sql` RUN by Eric 2026-12-09 late evening** (second paste; the first never reached
+    the database). Verified: `duties` column, `store_info`, `inventory_reports`, `store_expenses`, buckets
+    `store-ops` + `employee-docs`. Duties set the same night by direct PATCH of `duties`/`home_store` only:
+    Alyssa = IM Fishers, Luke = IM Indianapolis, Alec = IM Bloomington, Duncan = ARM (home store left blank, so
+    the roster store). **Still to do: type the three store phones/emails** (Stores view → Edit contact).
   • **Grading prompt — SHIPPED 2026-12-09 on Eric's "yes"** (payroll-sensitive, own commit, forward-only).
     Matt's examples were found in the data rather than asked for: **#16271176** (pickup 30 after 2+ attempts,
     part sent back 8/29, free rework) and Luke's "called, left a VM, it's RFP" tickets, which scored **72** on
@@ -1875,9 +1877,16 @@ and give recommendations"*, then *"Yes migration is ran, go"* (that was `migrati
   • **Employees tab** now opens with **Employment info** for admins (Team records; a click lands on the
     person's Employment section). Matt had already typed Inventory Manager / Advanced Repair Manager into
     Position for Alyssa, Luke, Alec and Duncan.
-  • ⚠ **`migration_store_ops.sql` still not applied as of 2026-12-09 evening** — Eric said it was run, but
-    Postgres reports `employee_records.duties` missing and `store_info` / `inventory_reports` /
-    `store_expenses` / both buckets absent. Likely pasted into the wrong project or cut short.
+  • **Store Tasks opened on "your login is not linked to a store" for an admin** (`68d8e11`) — an admin or
+    manager has no home store, so it now starts on the store the page header shows, and the label reads
+    "Admin" rather than "Manager". Found while filming. Tested on production end to end: a $24.18 expense logged
+    within budget; a $189.99 one took Fishers to $214.17 of $200, was held "Waiting for approval", showed on the
+    Morning Brief, and was approved with a note. Both test rows deleted (no receipts were attached).
+  • **Walkthrough video for Matt** (~5.5 min, narrated, captured from production in dark mode; Luke's pay rate
+    and an internal "updated by" line are blacked out; the example expenses are labelled as examples). Pipeline
+    in the session scratchpad `vid3/` (`say.json`, `make_scenes.py`, `render.py`). Not filmed: an offer-letter
+    upload or a damage & shrinkage upload — there was no real file to use; both are shown as the button and
+    described.
 
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
