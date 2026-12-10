@@ -18,8 +18,17 @@
 // POST {action:"set_store_info", store, phone, email}                       admin
 // POST {action:"save_inventory_report", store, report:{...}, screenshot}    IM/ARM/admin/manager
 // POST {action:"read_receipt", image}                                       any signed-in
-// POST {action:"add_expense", store, expense:{...}, receipt}                 IM/ARM/admin/manager
+// POST {action:"add_expense", store, expense:{...}, receipt}                 manager/admin (+ARM)
+//        Within budget it is logged. Over budget it is NOT logged as spent: it becomes a
+//        request (kind 'request') that waits for the Area Manager or the ARM BEFORE the
+//        purchase (Matt, 2026-12-10: "confirm approval beforehand").
+// POST {action:"attach_receipt", id, amount, receipt}                        who asked, or manager/admin:
+//        an approved request was bought -> it becomes an expense with its receipt
 // POST {action:"decide_expense", id, decision, note}                         admin or ARM
+//
+// WHO (Matt, 2026-12-10): shrinkage/damage and logging expenses are for the manager
+// ROLE and above, not the Inventory Manager duty. Everyone else at the store sees the
+// budget, what is spent and what is left -- not how the budget is worked out.
 // POST {action:"delete_expense", id}                                         who entered it (undecided) or admin
 //
 // All new tables: a missing one degrades with `not_configured` naming the
@@ -29,7 +38,7 @@ import { requireAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AI_MODEL, isMissingTable } from "@/lib/constants";
 import { compute } from "@/lib/pnl";
-import { DUTIES, budgetFor, BUDGET_TIERS, priorMonth, inventoryDue, needsApproval, INVENTORY_REPORT_EVERY_DAYS } from "@/lib/store-ops";
+import { DUTIES, budgetFor, BUDGET_TIERS, priorMonth, inventoryDue, needsApproval, INVENTORY_REPORT_EVERY_DAYS, EXPENSE_CATEGORIES, EXPENSE_CATEGORY_KEYS, isManagerOrAbove } from "@/lib/store-ops";
 import { callerDuties } from "@/lib/duties-server";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +47,8 @@ export const maxDuration = 60;
 var STORES = ["fishers", "bloomington", "indianapolis"];
 var BUCKET = "store-ops";
 var MIGRATION = "sql/migration_store_ops.sql";
+// Expense categories and ask-before-buying requests (Matt, 2026-12-10).
+var MIGRATION_2 = "sql/migration_coaching_training.sql";
 var ALL_ROLES = ["admin", "manager", "employee"];
 
 function json(d, s) { return NextResponse.json(d, { status: s || 200 }); }
@@ -110,8 +121,11 @@ async function expensesFor(ym, store) {
   if (r.error) throw r.error;
   return r.data || [];
 }
+// Spent = bought within budget, or approved. A request still waiting has not been
+// bought (the point of asking first), and a declined one never will be.
+function counts(x) { return x.decision !== "declined" && !(x.kind === "request" && x.decision !== "approved"); }
 function spentOf(rows, store) {
-  return Math.round(rows.filter(function (x) { return x.store === store && x.decision !== "declined"; })
+  return Math.round(rows.filter(function (x) { return x.store === store && counts(x); })
     .reduce(function (a, x) { return a + Number(x.amount || 0); }, 0) * 100) / 100;
 }
 
@@ -128,11 +142,28 @@ function reportState(reports, store, now) {
 
 function canApprove(who) { return who.role === "admin" || who.duties.indexOf("advanced_repair_manager") >= 0; }
 function canSeeAll(who) { return who.role === "admin" || who.role === "manager" || who.duties.indexOf("advanced_repair_manager") >= 0; }
-// Inventory work for a store: its Inventory Manager, the ARM, managers, admins.
+// Damage/shrinkage and expenses for a store: manager role and above (Matt,
+// 2026-12-10), plus the ARM, who approves them anyway.
 function canWorkStore(who, store) {
-  if (who.role === "admin" || who.role === "manager") return true;
-  if (who.duties.indexOf("advanced_repair_manager") >= 0) return true;
-  return who.duties.indexOf("inventory_manager") >= 0 && who.store === store;
+  return isManagerOrAbove(who.role) || who.duties.indexOf("advanced_repair_manager") >= 0;
+}
+// Contact details for the people asking, so the approver can message them first
+// (Matt: "prompt them to message staff directly"). Phone and work email only.
+async function contactsFor(names) {
+  var out = {};
+  var list = names.filter(function (n, i) { return n && names.indexOf(n) === i; });
+  if (!list.length) return out;
+  var r = await supabase.from("employee_records").select("employee, phone, work_email").in("employee", list);
+  if (r.error) {
+    if (gone(r.error)) {
+      var r2 = await supabase.from("employee_records").select("employee, work_email").in("employee", list);
+      if (!r2.error) (r2.data || []).forEach(function (x) { out[x.employee] = { phone: null, work_email: x.work_email || null }; });
+      return out;
+    }
+    throw new Error("employee_records: " + r.error.message);
+  }
+  (r.data || []).forEach(function (x) { out[x.employee] = { phone: x.phone || null, work_email: x.work_email || null }; });
+  return out;
 }
 
 // ── GET ─────────────────────────────────────────────────────────────────────
@@ -152,21 +183,35 @@ export async function GET(request) {
     var now = new Date();
     var ym = sp.get("period") && /^\d{4}-\d{2}$/.test(sp.get("period")) ? sp.get("period") : indyToday().slice(0, 7);
     var budgets = await budgetsFor(ym);
+    var manages = canWorkStore(who, null);
     var base = {
       success: true, period: ym, me: { name: who.name, store: who.store, role: who.role, duties: who.duties },
-      duty_labels: DUTIES, tiers: BUDGET_TIERS.map(function (t) { return { budget: t.budget, label: t.label }; }),
+      duty_labels: DUTIES, categories: EXPENSE_CATEGORIES,
       report_every_days: INVENTORY_REPORT_EVERY_DAYS, can_approve: canApprove(who), can_see_all: canSeeAll(who),
-      records_unavailable: who.records_unavailable,
+      can_manage: manages, records_unavailable: who.records_unavailable,
     };
+    // How the budget is worked out is for the people who approve spending.
+    if (canApprove(who)) base.tiers = BUDGET_TIERS.map(function (t) { return { budget: t.budget, label: t.label }; });
 
     var reports, expenses;
     try { reports = await latestReports(); expenses = await expensesFor(ym, null); }
     catch (e) { if (gone(e)) return json(Object.assign(base, { not_configured: true, migration: MIGRATION, budgets: budgets })); throw new Error(e.message); }
 
     if (action === "my_tasks") {
-      // Only someone who covers every store may look at another store's tasks.
-      var store = canSeeAll(who) && sp.get("store") && STORES.indexOf(sp.get("store")) >= 0 ? sp.get("store") : who.store;
+      // Only someone who covers every store may look at another store's tasks. A
+      // shared store login (no person behind it) follows the store the page shows.
+      var asked = sp.get("store") && STORES.indexOf(sp.get("store")) >= 0 ? sp.get("store") : null;
+      var store = canSeeAll(who) ? (asked || who.store) : (who.store || (!who.name ? asked : null));
       var out = Object.assign(base, { store: store });
+      if (store && !manages) {
+        // Budget, spent, left. Nothing about damage/shrinkage, the P&L behind the
+        // budget, or who bought what.
+        var bb = budgets[store] || {};
+        out.budget = { budget: bb.budget == null ? null : bb.budget, why: bb.budget == null ? "No budget set yet." : null };
+        out.spent = spentOf(expenses, store);
+        out.can_work_store = false;
+        return json(out);
+      }
       if (store) {
         out.report = reportState(reports, store, now);
         out.recent_reports = reports.filter(function (x) { return x.store === store; }).slice(0, 6);
@@ -177,7 +222,11 @@ export async function GET(request) {
       }
       for (var i = 0; i < (out.recent_reports || []).length; i++) out.recent_reports[i].screenshot_url = await signed(out.recent_reports[i].screenshot_path);
       for (var j = 0; j < (out.expenses || []).length; j++) out.expenses[j].receipt_url = await signed(out.expenses[j].receipt_path);
-      if (out.can_approve) out.waiting = expenses.filter(function (x) { return x.needs_approval && !x.decision; });
+      if (out.can_approve) {
+        out.waiting = expenses.filter(function (x) { return x.needs_approval && !x.decision; });
+        var cts = await contactsFor(out.waiting.map(function (x) { return x.entered_by; }));
+        out.waiting.forEach(function (x) { x.contact = cts[x.entered_by] || null; });
+      }
       return json(out);
     }
 
@@ -225,7 +274,7 @@ export async function POST(request) {
     if (action === "save_inventory_report") {
       var store = body.store;
       if (STORES.indexOf(store) < 0) return json({ success: false, error: "Unknown store." }, 400);
-      if (!canWorkStore(who, store)) return json({ success: false, error: "Only " + store + "'s Inventory Manager, the Advanced Repair Manager or a manager can file this store's report." }, 403);
+      if (!canWorkStore(who, store)) return json({ success: false, error: "Only a manager (or the Area Manager / Advanced Repair Manager) can file the damage & shrinkage report." }, 403);
       var r = body.report || {};
       var vals = {};
       for (var f of ["damaged", "shrinkage", "voided", "unclassified"]) {
@@ -253,7 +302,8 @@ export async function POST(request) {
       var part = /pdf/.test(img.media_type || "")
         ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: img.data } }
         : { type: "image", source: { type: "base64", media_type: img.media_type || "image/png", data: img.data } };
-      var prompt = 'This is a receipt or order confirmation for supplies or tools bought by a phone repair store. Return ONLY JSON, no markdown:\n{"vendor": "store or website name, or null", "date": "YYYY-MM-DD or null", "total": 0.00, "what": "a short plain description of what was bought, under 80 characters", "notes": "anything unclear, or null"}\nUse the final total actually charged, including tax and shipping. If you cannot read a value, use null; never guess.';
+      var catList = EXPENSE_CATEGORIES.map(function (c) { return '"' + c.key + '" = ' + c.label + (c.hint ? " (e.g. " + c.hint + ")" : ""); }).join("; ");
+      var prompt = 'This is a receipt or order confirmation for supplies or tools bought by a phone repair store. Return ONLY JSON, no markdown:\n{"vendor": "store or website name, or null", "date": "YYYY-MM-DD or null", "total": 0.00, "what": "a short plain description of what was bought, under 80 characters", "category": "one key", "notes": "anything unclear, or null"}\nUse the final total actually charged, including tax and shipping. If you cannot read a value, use null; never guess.\nFor category pick the ONE key that covers most of the money: ' + catList + '. Use "misc" if none fits.';
       var res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
@@ -264,18 +314,21 @@ export async function POST(request) {
       var t = (out.content || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("").trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
       var x;
       try { x = JSON.parse(t); } catch (e) { return json({ success: false, error: "Could not read the receipt. Type the figures in instead." }, 502); }
-      return json({ success: true, fields: { vendor: x.vendor || null, spent_on: /^\d{4}-\d{2}-\d{2}$/.test(x.date || "") ? x.date : null, amount: typeof x.total === "number" ? x.total : money(x.total), what: x.what || null }, notes: x.notes || null });
+      return json({ success: true, fields: { vendor: x.vendor || null, spent_on: /^\d{4}-\d{2}-\d{2}$/.test(x.date || "") ? x.date : null, amount: typeof x.total === "number" ? x.total : money(x.total), what: x.what || null, category: EXPENSE_CATEGORY_KEYS.indexOf(x.category) >= 0 ? x.category : null }, notes: x.notes || null });
     }
 
     if (action === "add_expense") {
       var st = body.store;
       if (STORES.indexOf(st) < 0) return json({ success: false, error: "Unknown store." }, 400);
-      if (!canWorkStore(who, st)) return json({ success: false, error: "Only " + st + "'s Inventory Manager, the Advanced Repair Manager or a manager can log this store's expenses." }, 403);
+      if (!canWorkStore(who, st)) return json({ success: false, error: "Only a manager (or the Area Manager / Advanced Repair Manager) can log this store's expenses." }, 403);
       var ex = body.expense || {};
       var amount = money(ex.amount);
       if (amount === null || isNaN(amount) || amount <= 0) return json({ success: false, error: "Enter the amount spent." }, 400);
       var what = text(ex.what, 200);
       if (!what) return json({ success: false, error: "Say what was bought." }, 400);
+      var category = ex.category ? String(ex.category) : null;
+      if (category && EXPENSE_CATEGORY_KEYS.indexOf(category) < 0) return json({ success: false, error: "Unknown category." }, 400);
+      if (!category) return json({ success: false, error: "Pick a category." }, 400);
       var on = /^\d{4}-\d{2}-\d{2}$/.test(ex.spent_on || "") ? ex.spent_on : indyToday();
       if (on > indyToday()) return json({ success: false, error: "The date is in the future." }, 400);
       var ym = ymOf(on);
@@ -289,9 +342,35 @@ export async function POST(request) {
       var ins2 = await supabase.from("store_expenses").insert({
         store: st, spent_on: on, vendor: text(ex.vendor, 120), what: what, amount: amount, receipt_path: rp,
         entered_by: by, entered_email: g.result.email, needs_approval: need,
+        category: category, kind: need ? "request" : "expense",
       }).select("*").single();
-      if (ins2.error) { if (gone(ins2.error)) return notConfigured(); throw new Error(ins2.error.message); }
-      return json({ success: true, expense: ins2.data, budget: budgets[st], spent_before: spent, needs_approval: need });
+      if (ins2.error) {
+        if (rp) await supabase.storage.from(BUCKET).remove([rp]);
+        if (missingCol(ins2.error)) return json({ success: false, error: "Run " + MIGRATION_2 + " in Supabase first -- expense categories are not there yet." }, 503);
+        if (gone(ins2.error)) return notConfigured();
+        throw new Error(ins2.error.message);
+      }
+      return json({ success: true, expense: ins2.data, budget: { budget: budgets[st].budget }, spent_before: spent, needs_approval: need, requested: need });
+    }
+
+    if (action === "attach_receipt") {
+      var cur0 = await supabase.from("store_expenses").select("*").eq("id", body.id).maybeSingle();
+      if (cur0.error) { if (gone(cur0.error)) return notConfigured(); throw new Error(cur0.error.message); }
+      var x0 = cur0.data;
+      if (!x0) return json({ success: false, error: "No such expense." }, 404);
+      if (x0.kind !== "request" || x0.decision !== "approved") return json({ success: false, error: "Only an approved request can be marked as bought." }, 400);
+      if (x0.entered_email !== g.result.email && !canWorkStore(who, x0.store)) return json({ success: false, error: "Only the person who asked, or a manager, can mark it bought." }, 403);
+      var amt2 = money(body.amount);
+      if (amt2 === null || isNaN(amt2) || amt2 <= 0) return json({ success: false, error: "Enter what it actually cost." }, 400);
+      var rp2;
+      try { rp2 = await upload(x0.store, "receipts", body.receipt); } catch (e) { if (e.notConfigured) return notConfigured(); throw e; }
+      var patch = { kind: "expense", amount: amt2, spent_on: /^\d{4}-\d{2}-\d{2}$/.test(body.spent_on || "") && body.spent_on <= indyToday() ? body.spent_on : indyToday() };
+      if (rp2) patch.receipt_path = rp2;
+      // Cost more than was approved: the approval covered the asked amount only.
+      if (amt2 > Number(x0.amount) + 0.005) patch.decision_note = ((x0.decision_note ? x0.decision_note + " · " : "") + "Cost " + amt2.toFixed(2) + ", approved " + Number(x0.amount).toFixed(2)).slice(0, 500);
+      var u0 = await supabase.from("store_expenses").update(patch).eq("id", x0.id).select("*").single();
+      if (u0.error) throw new Error(u0.error.message);
+      return json({ success: true, expense: u0.data, over_approved: amt2 > Number(x0.amount) + 0.005 });
     }
 
     if (action === "decide_expense") {
@@ -309,7 +388,7 @@ export async function POST(request) {
       var cur = await supabase.from("store_expenses").select("*").eq("id", body.id).maybeSingle();
       if (cur.error) { if (gone(cur.error)) return notConfigured(); throw new Error(cur.error.message); }
       if (!cur.data) return json({ success: false, error: "No such expense." }, 404);
-      var mine = cur.data.entered_email === g.result.email && !cur.data.decision;
+      var mine = cur.data.entered_email === g.result.email && (!cur.data.decision || (cur.data.kind === "request" && cur.data.decision === "declined"));
       if (!mine && g.result.role !== "admin") return json({ success: false, error: "Only the person who entered it (before it is decided) or an admin can remove it." }, 403);
       var d = await supabase.from("store_expenses").delete().eq("id", body.id);
       if (d.error) throw new Error(d.error.message);

@@ -79,8 +79,10 @@ export async function POST(request) {
   if (!gate.authorized) return gate.response;
   if (gate.result.role === "employee") {
     var who = await callerDuties(supabase, gate.result);
-    if (!who.duties.some(function(d) { return d === "inventory_manager" || d === "advanced_repair_manager"; })) {
-      return json({ success: false, error: "Managers, Inventory Managers and the Advanced Repair Manager only." }, 403);
+    // Matt, 2026-12-10: shrinkage/damage is for the manager role and above. The
+    // Inventory Manager duty alone no longer opens it; the ARM still does.
+    if (!who.duties.some(function(d) { return d === "advanced_repair_manager"; })) {
+      return json({ success: false, error: "Managers and the Advanced Repair Manager only." }, 403);
     }
   }
 
