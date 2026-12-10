@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { gate, SIGNED_IN, ADMIN } from "@/lib/route-gate";
 import { supabase } from "@/lib/supabase";
 import { STORES } from "@/lib/constants";
 import { paymentIsNA, computeIntakeRoleScore, computeRepairRoleScore } from "@/lib/compliance-score";
@@ -17,7 +18,30 @@ function cfg(configMap, key, fallback) {
   return configMap[key] !== undefined ? parseFloat(configMap[key]) : fallback;
 }
 
+// Signed in (Eric, 2026-12-10). The shop TV hangs signed-out in public, so it
+// gets ?view=tv: names, store and the four numbers its Rankings screen shows,
+// nothing else.
 export async function GET(request) {
+  var view = new URL(request.url).searchParams.get("view");
+  if (view !== "tv") {
+    var denied = await gate(request, SIGNED_IN); if (denied) return denied;
+    return scorecardData(request);
+  }
+  var res = await scorecardData(request);
+  var j = await res.json();
+  if (!j || !j.success) return NextResponse.json({ success: false, error: (j && j.error) || "scorecard failed" }, { status: res.status || 500 });
+  return NextResponse.json({
+    success: true, period: j.period, view: "tv",
+    employeeScores: (j.employeeScores || []).map(function (e) {
+      var r = e.repairs || {}, c = e.compliance || {};
+      return { name: e.name, store: e.store, hasData: e.hasData,
+        repairs: { accy_gp: r.accy_gp || 0, clean_count: r.clean_count || 0, phone_tickets: r.phone_tickets || 0, other_tickets: r.other_tickets || 0 },
+        compliance: { score: c.score == null ? null : c.score, tickets_graded: c.tickets_graded || 0 } };
+    }),
+  });
+}
+
+async function scorecardData(request) {
   if (!supabase) return NextResponse.json({ success: false, error: "Supabase not configured" });
   var { searchParams } = new URL(request.url);
   var daysBack = parseInt(searchParams.get("days") || "30");

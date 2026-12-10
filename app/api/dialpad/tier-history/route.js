@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { gate, SIGNED_IN, ADMIN, internalRequest } from "@/lib/route-gate";
 import { supabase } from "@/lib/supabase";
 import { GET as scorecardGET } from "../scorecard/route";
 import { TIER_THRESHOLDS, tierForScore } from "@/lib/tiers";
@@ -10,7 +11,7 @@ import { GET as salesGET } from "../sales/route";
 // and behaviour is identical. This also removes any dependency on
 // NEXT_PUBLIC_BASE_URL / VERCEL_URL being set.
 async function callRouteHandler(handler, path) {
-  var res = await handler(new Request("http://internal" + path));
+  var res = await handler(internalRequest(path));
   return await res.json();
 }
 
@@ -357,6 +358,11 @@ export async function GET(request) {
   var employee = searchParams.get("employee");
   var store = searchParams.get("store");
 
+  // Signed in for one person's streak (My Performance); admins for the queue and
+  // history (Eric, 2026-12-10). The snapshot actions below keep their secrets.
+  if (action === "streaks") { var d1 = await gate(request, SIGNED_IN); if (d1) return d1; }
+  if (action === "celebration_queue" || action === "history") { var d2 = await gate(request, ADMIN); if (d2) return d2; }
+
   // ── Streak info for one employee ──
   if (action === "streaks") {
     if (!employee || !store) return NextResponse.json({ success: false, error: "employee and store required" });
@@ -478,6 +484,9 @@ export async function GET(request) {
 // POST handler
 // ────────────────────────────────────────────────────────────────────────────
 export async function POST(request) {
+  // Was open to anyone with the URL (snapshot, backfill, lock, mark_paid,
+  // dismiss). Admins only (Eric, 2026-12-10); the monthly cron uses the GET.
+  var denied = await gate(request, ADMIN); if (denied) return denied;
   if (!supabase) return NextResponse.json({ success: false, error: "Supabase not configured" });
 
   var body;

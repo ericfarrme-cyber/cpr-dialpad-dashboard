@@ -39,6 +39,7 @@
 // GET  ?action=statement&period=YYYY-MM the monthly note, as text
 // POST  mark_paid / unmark_paid / record_payment / mark_month_paid
 import { NextResponse } from "next/server";
+import { internalRequest } from "@/lib/route-gate";
 import { loadCreditDecisions } from "@/lib/review-decisions";
 import { supabase } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
@@ -100,7 +101,7 @@ export async function OPTIONS() { return new NextResponse(null, { status: 204, h
 // Vercel serverless functions cannot reliably HTTP-call themselves (CLAUDE.md),
 // so the answer-rate handler is invoked in-process. It reads only request.url.
 async function callRouteHandler(handler, path) {
-  var res = await handler(new Request("http://internal" + path));
+  var res = await handler(internalRequest(path));
   return await res.json();
 }
 

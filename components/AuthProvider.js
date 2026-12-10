@@ -5,6 +5,33 @@ import { getSupabaseBrowser } from "@/lib/supabase-browser";
 
 var AuthContext = createContext(null);
 
+// Every same-origin /api/ call from a signed-in page carries the session
+// (Eric, 2026-12-10: "lock down the routes"). Dozens of components call
+// fetch("/api/...") directly; rather than rewrite each, the browser's fetch is
+// wrapped once to add the Bearer token when the caller did not set one. Other
+// origins are never touched, so the token cannot leak to a third party.
+var currentToken = null;
+function installFetchAuth() {
+  if (typeof window === "undefined" || window.__ftFetchAuth) return;
+  var orig = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    try {
+      var url = typeof input === "string" ? input : (input && input.url) || "";
+      var sameOrigin = url.indexOf("/api/") === 0 || url.indexOf(window.location.origin + "/api/") === 0;
+      if (sameOrigin && currentToken) {
+        var h = new Headers((init && init.headers) || (typeof input !== "string" && input && input.headers) || undefined);
+        if (!h.has("Authorization")) {
+          h.set("Authorization", "Bearer " + currentToken);
+          init = Object.assign({}, init || {}, { headers: h });
+        }
+      }
+    } catch (e) { /* never block a request on this */ }
+    return orig(input, init);
+  };
+  window.__ftFetchAuth = true;
+}
+function setToken(t) { currentToken = t || null; installFetchAuth(); }
+
 export function useAuth() {
   return useContext(AuthContext);
 }
@@ -23,6 +50,7 @@ export default function AuthProvider({ children }) {
     supabase.auth.getSession().then(function(result) {
       var session = result.data.session;
       if (session) {
+        setToken(session.access_token);
         setUser(session.user);
         setAccessToken(session.access_token);
         checkRole(session.user.email, session.access_token);
@@ -34,10 +62,12 @@ export default function AuthProvider({ children }) {
     // Listen for auth changes
     var { data: listener } = supabase.auth.onAuthStateChange(function(event, session) {
       if (session) {
+        setToken(session.access_token);
         setUser(session.user);
         setAccessToken(session.access_token);
         checkRole(session.user.email, session.access_token);
       } else {
+        setToken(null);
         setUser(null);
         setRole(null);
         setUserInfo(null);

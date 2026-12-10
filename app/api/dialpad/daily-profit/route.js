@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { gate, SIGNED_IN, ADMIN } from "@/lib/route-gate";
 import { supabase } from "@/lib/supabase";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -64,6 +65,8 @@ function toYMD(val) {
 }
 
 export async function GET(request) {
+  // Admins only (Eric, 2026-12-10): profit by store and day.
+  var denied = await gate(request, ADMIN); if (denied) return denied;
   if (!supabase) {
     return NextResponse.json({ success: false, error: "Database not configured" });
   }

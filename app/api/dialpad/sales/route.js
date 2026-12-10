@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { gate, SIGNED_IN, ADMIN } from "@/lib/route-gate";
 import { supabase } from "@/lib/supabase";
 import { buildResolver, resolveNamePersonish, isSystemActor } from "@/lib/roster-resolver";
 
@@ -100,6 +101,9 @@ function parseCSV(text) {
 
 // GET: Fetch sales data, commission config
 export async function GET(request) {
+  // Signed in (Eric, 2026-12-10): every person's sales and commission. My
+  // Performance reads it for the person's own paycheck, so every role.
+  var denied = await gate(request, SIGNED_IN); if (denied) return denied;
   if (!supabase) return NextResponse.json({ success: false, error: "Supabase not configured" });
   var { searchParams } = new URL(request.url);
   var action = searchParams.get("action");
@@ -163,6 +167,8 @@ export async function GET(request) {
 
 // POST: Upload CSV, update commission config
 export async function POST(request) {
+  // Imports and commission settings: admins only.
+  var denied = await gate(request, ADMIN); if (denied) return denied;
   if (!supabase) return NextResponse.json({ success: false, error: "Supabase not configured" });
 
   var contentType = request.headers.get("content-type") || "";

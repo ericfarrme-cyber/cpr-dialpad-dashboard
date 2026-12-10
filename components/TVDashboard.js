@@ -91,7 +91,8 @@ export default function TVDashboard(props) {
       var results = await Promise.allSettled([
         fetchWithTimeout("/api/dialpad/stored?days=" + daysNeeded, 12000),
         fetchWithTimeout("/api/dialpad/appointments?action=today&store=" + store, 8000),
-        fetchWithTimeout("/api/dialpad/scorecard?period=" + period, 12000),
+        // view=tv: the public, signed-out slice of the scorecard (2026-12-10).
+        fetchWithTimeout("/api/dialpad/scorecard?view=tv&period=" + period, 12000),
         fetchWithTimeout("/api/advanced-repairs?action=public_leaderboard&period=" + period, 8000),
         fetchWithTimeout("/api/advanced-repairs?action=store_stats&store=" + store + "&period=" + period, 8000),
         fetchWithTimeout("/api/dialpad/answer-rate-bonus", 8000),

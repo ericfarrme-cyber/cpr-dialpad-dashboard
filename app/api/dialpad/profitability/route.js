@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { gate, SIGNED_IN, ADMIN } from "@/lib/route-gate";
 import { supabase } from "@/lib/supabase";
 
 function cors() { return { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization" }; }
@@ -22,6 +23,8 @@ var LABOR_FIELDS = ["hours_worked","revenue_per_hour_goal","profit_per_hour_goal
 var ALL_FIELDS = REVENUE_FIELDS.concat(EXPENSE_FIELDS).concat(OTHER_INCOME_FIELDS).concat(FEE_FIELDS).concat(LABOR_FIELDS).concat(["notes", "area_manager_breakdown"]);
 
 export async function GET(request) {
+  // Admins only (Eric, 2026-12-10): the P&L, payroll included.
+  var denied = await gate(request, ADMIN); if (denied) return denied;
   if (!supabase) return json({ success: false, error: "Supabase not configured" });
   var { searchParams } = new URL(request.url);
   var action = searchParams.get("action") || "get";
@@ -61,6 +64,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
+  var denied = await gate(request, ADMIN); if (denied) return denied;
   if (!supabase) return json({ success: false, error: "Supabase not configured" });
   var body = await request.json();
   var action = body.action || "save";
