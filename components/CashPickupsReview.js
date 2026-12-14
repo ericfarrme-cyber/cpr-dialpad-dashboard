@@ -148,7 +148,7 @@ function Pickup({ p, isAdmin, post }) {
       </button>
       {open && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 14, padding: "0 16px 16px" }}>
-          <div style={{ flex: "999 1 520px", minWidth: 0, display: "grid", gap: 12 }}>
+          <div style={{ flex: "999 1 520px", minWidth: 0, display: "grid", gap: 12, alignContent: "start" }}>
             {flags.length > 0 && <div style={{ borderRadius: 12, padding: "10px 12px", background: tint("var(--orange)", 9), border: "1px solid " + tint("var(--orange)", 35), display: "grid", gap: 4, fontSize: 13, color: "var(--text-primary)" }}>{flags.map(function (f, i) { return <div key={i}>• {f}</div>; })}</div>}
             <div style={{ overflowX: "auto", border: "1px solid var(--border-light)", borderRadius: 12 }}>
               <table className="pr-t">

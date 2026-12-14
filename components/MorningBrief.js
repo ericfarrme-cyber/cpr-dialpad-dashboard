@@ -615,7 +615,7 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
                 return <div key={p.id} style={{ fontSize: 13, color: INK, marginBottom: 4 }}><b style={{ color: GOLD }}>{p.store.charAt(0).toUpperCase() + p.store.slice(1)} · {p.picked_up_on}</b> — {((p.extracted && p.extracted.flags) || []).length} to look at <span style={{ color: MUTED }}>({p.picked_up_by})</span></div>;
               })}
               {state.pickups.overdue.map(function (s) {
-                return <div key={s.store} style={{ fontSize: 13, color: INK, marginBottom: 4 }}><b style={{ color: RED }}>{s.store.charAt(0).toUpperCase() + s.store.slice(1)}</b> — ${s.amount.toFixed(2)} in {s.count} envelope{s.count > 1 ? "s" : ""} still in the store, oldest {s.oldest_days} days (pick up within {state.pickups.maxAge})</div>;
+                return <div key={s.store} style={{ fontSize: 13, color: INK, marginBottom: 4 }}><b style={{ color: RED }}>{s.store.charAt(0).toUpperCase() + s.store.slice(1)}</b> — ${s.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} in {s.count} envelope{s.count > 1 ? "s" : ""} still in the store, oldest {s.oldest_days} days (pick up within {state.pickups.maxAge})</div>;
               })}
               {state.pickups.noStatement.length > 0 && <div style={{ fontSize: 13, color: INK2 }}>{state.pickups.noStatement.length} deposit{state.pickups.noStatement.length > 1 ? "s" : ""} not ticked off on the bank statement yet.</div>}
               <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>Cash &amp; Controls → Pickups &amp; deposits.</div>
