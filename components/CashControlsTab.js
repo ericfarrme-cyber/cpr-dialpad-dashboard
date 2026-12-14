@@ -6,6 +6,7 @@
 // app/api/dialpad/cash-closeout/route.js.
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import CashPickupsReview from "@/components/CashPickupsReview";
 
 var STORES = ["fishers", "bloomington", "indianapolis"];
 var STORE_LABEL = { fishers: "Fishers", bloomington: "Bloomington", indianapolis: "Indianapolis" };
@@ -108,7 +109,26 @@ function Row(props) {
   );
 }
 
+// Two views (Eric, 2026-12-14): the nightly close-outs, and the pickups that
+// take those envelopes to the bank.
 export default function CashControlsTab() {
+  var [view, setView] = useState("closeouts");
+  return (
+    <div style={{ display: "grid", gap: 16 }}>
+      <div role="tablist" aria-label="Cash view" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {[["closeouts", "Nightly close-outs"], ["pickups", "Pickups & deposits"]].map(function(v) {
+          var on = view === v[0];
+          return <button key={v[0]} role="tab" aria-selected={on} onClick={function() { setView(v[0]); }}
+            style={{ minHeight: 40, padding: "0 16px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 800,
+              border: "1px solid " + (on ? "var(--purple)" : "var(--border)"), background: on ? "var(--purple)" : "var(--bg-card)", color: on ? "#fff" : "var(--text-secondary)" }}>{v[1]}</button>;
+        })}
+      </div>
+      {view === "closeouts" ? <CloseOuts /> : <CashPickupsReview />}
+    </div>
+  );
+}
+
+function CloseOuts() {
   var auth = useAuth();
   var af = auth && auth.authFetch ? auth.authFetch : fetch;
   var [data, setData] = useState(null);

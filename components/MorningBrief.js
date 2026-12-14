@@ -181,6 +181,9 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
       // for approval, for the Area Manager and the Advanced Repair Manager.
       // Appended at the END for the same reason as the four above.
       af("/api/dialpad/store-ops?action=overview").then(function (r) { return r.json(); }),
+      // Cash pickups (Eric, 2026-12-14): flagged pickups, deposits not ticked off
+      // on the statement, envelopes left in a store past 7 days. END of the array.
+      af("/api/dialpad/cash-pickups?action=list&days=60").then(function (r) { return r.json(); }),
     ]).then(function (res) {
       if (cancelled) return;
       var out = { loading: false, date: yKey, stores: {}, missing: [] };
@@ -287,6 +290,15 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
         };
       } else out.missing.push("WhenIWork attendance");
       if (!out.waived) out.missing.push("waived");
+      var pk = res[14] && res[14].status === "fulfilled" ? res[14].value : null;
+      if (pk && pk.success && !pk.not_configured) {
+        out.pickups = {
+          flagged: (pk.pickups || []).filter(function (p) { return p.status === "flagged"; }),
+          noStatement: (pk.pickups || []).filter(function (p) { return !(p.extracted && p.extracted.statement); }),
+          overdue: (pk.in_store || []).filter(function (s) { return s.overdue; }),
+          maxAge: pk.max_age_days,
+        };
+      } else if (pk && pk.success === false) out.missing.push("cash pickups");
       // Store tasks. Not switched on yet / not allowed -> no card, nothing "missing".
       var so = res[13] && res[13].status === "fulfilled" ? res[13].value : null;
       if (so && so.success && !so.not_configured && so.stores) {
@@ -592,6 +604,21 @@ export default function MorningBrief({ onGoProfitability, onGoBonuses }) {
                 </div>
               )}
               <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>Open the Cash &amp; Controls tab to see the screenshots and mark a night reviewed.</div>
+            </div>
+          )}
+
+          {/* cash pickups — flagged, not on the statement yet, envelopes left in a store */}
+          {state.pickups && (state.pickups.flagged.length > 0 || state.pickups.noStatement.length > 0 || state.pickups.overdue.length > 0) && (
+            <div style={{ background: RAISED, border: "1px solid " + LINE, borderLeft: "3px solid " + (state.pickups.flagged.length || state.pickups.overdue.length ? GOLD : LINE), borderRadius: 11, padding: "12px 14px", marginTop: 10 }}>
+              <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: ".11em", textTransform: "uppercase", color: MUTED, marginBottom: 8 }}>Cash pickups &amp; deposits</div>
+              {state.pickups.flagged.map(function (p) {
+                return <div key={p.id} style={{ fontSize: 13, color: INK, marginBottom: 4 }}><b style={{ color: GOLD }}>{p.store.charAt(0).toUpperCase() + p.store.slice(1)} · {p.picked_up_on}</b> — {((p.extracted && p.extracted.flags) || []).length} to look at <span style={{ color: MUTED }}>({p.picked_up_by})</span></div>;
+              })}
+              {state.pickups.overdue.map(function (s) {
+                return <div key={s.store} style={{ fontSize: 13, color: INK, marginBottom: 4 }}><b style={{ color: RED }}>{s.store.charAt(0).toUpperCase() + s.store.slice(1)}</b> — ${s.amount.toFixed(2)} in {s.count} envelope{s.count > 1 ? "s" : ""} still in the store, oldest {s.oldest_days} days (pick up within {state.pickups.maxAge})</div>;
+              })}
+              {state.pickups.noStatement.length > 0 && <div style={{ fontSize: 13, color: INK2 }}>{state.pickups.noStatement.length} deposit{state.pickups.noStatement.length > 1 ? "s" : ""} not ticked off on the bank statement yet.</div>}
+              <div style={{ fontSize: 11.5, color: MUTED, marginTop: 6 }}>Cash &amp; Controls → Pickups &amp; deposits.</div>
             </div>
           )}
 
