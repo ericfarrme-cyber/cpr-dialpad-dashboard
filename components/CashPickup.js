@@ -121,7 +121,9 @@ export default function CashPickup() {
   var total = Math.round(all.reduce(function (a, v) { return a + (v || 0); }, 0) * 100) / 100;
   var slipN = n(slip.amount);
   var rowsDone = rows.length > 0 ? counted === rows.length : extra.length > 0;
-  var step2Done = rowsDone && extra.every(function (x) { return x.business_date && n(x.counted) != null; }) && witness.trim().length > 0;
+  // No witness is flagged, not blocked: a pickup with nobody else in the store
+  // still has to be recorded truthfully (Eric reviews the flag).
+  var step2Done = rowsDone && extra.every(function (x) { return x.business_date && n(x.counted) != null; });
   var ready = store && logs.length && step2Done && slipPhoto && slipN != null;
   var problems = [];
   if (slipN != null && Math.abs(slipN - total) > 0.005) problems.push("Counted " + money(total) + " but the slip says " + money(slipN) + ".");
@@ -267,7 +269,7 @@ export default function CashPickup() {
             ) : ready ? <div style={{ fontSize: 13.5, color: "var(--green)", fontWeight: 700 }}>Everything matches.</div> : null}
             <input aria-label="Note for Eric" placeholder="Note for Eric (optional)" value={note} onChange={function (e) { setNote(e.target.value); }} style={inp} />
             <button disabled={!ready || busy} onClick={submit} style={Object.assign({}, btn, { minHeight: 48, border: "none", background: ready ? "var(--purple)" : "var(--bg-card-inner)", color: ready ? "#fff" : "var(--text-muted)", cursor: ready ? "pointer" : "not-allowed" })}>
-              {busy ? "Saving…" : ready ? "Send " + LABEL[store] + " pickup" : !logs.length ? "Add the log photo first" : !step2Done ? "Count every envelope and add initials" : "Add the bank slip"}
+              {busy ? "Saving…" : ready ? "Send " + LABEL[store] + " pickup" : !logs.length ? "Add the log photo first" : !step2Done ? "Count every envelope first" : "Add the bank slip"}
             </button>
           </Step>
         </>
