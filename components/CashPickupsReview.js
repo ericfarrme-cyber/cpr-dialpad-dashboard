@@ -183,7 +183,7 @@ function Pickup({ p, isAdmin, post }) {
                 </tr></tfoot>
               </table>
             </div>
-            {p.note && <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>Note from {p.picked_up_by}: {p.note}</div>}
+            {p.note && <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>Note from {ex.entered_by || p.picked_up_by}: {p.note}</div>}
           </div>
           <div style={{ flex: "1 1 240px", minWidth: 0, display: "grid", gap: 12, alignContent: "start" }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
