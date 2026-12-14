@@ -120,16 +120,23 @@ export default function CashPickup() {
     .concat(extra.map(function (x) { return n(x.counted); }));
   var total = Math.round(all.reduce(function (a, v) { return a + (v || 0); }, 0) * 100) / 100;
   var slipN = n(slip.amount);
-  var rowsDone = rows.length > 0 ? counted === rows.length : extra.length > 0;
+  var rowsDone = rows.length > 0 ? counted === rows.length && rows.every(function (r) { return r.state !== "diff" || n(r.counted) != null; }) : extra.length > 0;
   // No witness is flagged, not blocked: a pickup with nobody else in the store
   // still has to be recorded truthfully (Eric reviews the flag).
   var step2Done = rowsDone && extra.every(function (x) { return x.business_date && n(x.counted) != null; });
   var ready = store && logs.length && step2Done && slipPhoto && slipN != null;
   var problems = [];
   if (slipN != null && Math.abs(slipN - total) > 0.005) problems.push("Counted " + money(total) + " but the slip says " + money(slipN) + ".");
-  rows.forEach(function (r) { if (r.state === "diff") problems.push(day(r.business_date) + ": counted " + money(n(r.counted)) + ", close-out says " + money(r.closeout_amount) + "."); });
+  rows.forEach(function (r) {
+    if (r.state !== "diff") return;
+    var c2 = n(r.counted);
+    if (c2 != null && Math.abs(c2 - r.closeout_amount) > 0.005) problems.push(day(r.business_date) + ": counted " + money(c2) + ", close-out says " + money(r.closeout_amount) + ".");
+    else if (r.log_name && r.log_name.trim().toLowerCase() !== String(r.dropped_by || "").toLowerCase()) problems.push(day(r.business_date) + ": the log reads " + r.log_name + "; the close-out says " + r.dropped_by + ".");
+  });
   extra.forEach(function (x) { if (x.business_date) problems.push(day(x.business_date) + ": not on any close-out."); });
-  rows.forEach(function (r) { if (r.age_days > (waiting ? waiting.max_age_days : 7)) problems.push(day(r.business_date) + " envelope is " + r.age_days + " days old."); });
+  var ages = rows.map(function (r) { return r.age_days; }).concat(extra.filter(function (x) { return x.business_date; }).map(function (x) { return Math.round((new Date(date + "T12:00:00Z") - new Date(x.business_date + "T12:00:00Z")) / 86400000); }));
+  var oldestAge = ages.length ? Math.max.apply(null, ages) : 0;
+  if (waiting && oldestAge > waiting.max_age_days) problems.push("Oldest envelope is " + oldestAge + " days old — pick up within " + waiting.max_age_days + ".");
   if (!witness.trim()) problems.push("Nobody initialled the count.");
 
   async function submit() {

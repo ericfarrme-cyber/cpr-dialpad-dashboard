@@ -53,6 +53,7 @@ function text(v, max) { var s = v == null ? "" : String(v).trim(); return s ? s.
 function addDays(ymd, n) { var d = new Date(ymd + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function daysBetween(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 86400000); }
 function usd(n) { return "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function nice(ymd) { return ymd ? new Date(ymd + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : "?"; }
 function isDay(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")); }
 function sameName(a, b) { return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase(); }
 
@@ -108,7 +109,7 @@ function judge(p) {
     return Object.assign({}, e, { check: check });
   });
   envs.forEach(function (e) {
-    var label = e.business_date + " " + usd(e.counted || 0);
+    var label = nice(e.business_date) + " " + usd(e.counted || 0);
     if (e.check === "log_only") flags.push(label + ": no close-out that night — only the paper log says this envelope existed.");
     if (e.check === "amount_differs") flags.push(label + ": counted " + usd(e.counted || 0) + ", close-out says " + usd(e.closeout_amount || 0) + (e.on_log != null ? ", log says " + usd(e.on_log) : "") + ".");
     if (e.check === "name_differs") flags.push(label + ": the log reads " + e.log_name + "; the close-out says " + e.dropped_by + ".");
@@ -119,9 +120,9 @@ function judge(p) {
   if (!p.slip_photo) flags.push("No photo of the bank slip.");
   if (!p.log_photos) flags.push("No photo of the cash log.");
   if (!p.witness) flags.push("No witness initialled the count.");
-  p.left_behind.forEach(function (c) { flags.push("Left in the store: " + c.business_date + " " + usd(c.envelope_amount) + " (" + c.closed_by + ") was not picked up."); });
+  p.left_behind.forEach(function (c) { flags.push("Left in the store: " + nice(c.business_date) + " " + usd(c.envelope_amount) + " (" + c.closed_by + ") was not picked up."); });
   var oldest = envs.reduce(function (a, e) { return !a || e.business_date < a ? e.business_date : a; }, null);
-  if (oldest && daysBetween(oldest, p.picked_up_on) > MAX_AGE_DAYS) flags.push("Oldest envelope (" + oldest + ") sat in the store " + daysBetween(oldest, p.picked_up_on) + " days — pick up within " + MAX_AGE_DAYS + ".");
+  if (oldest && daysBetween(oldest, p.picked_up_on) > MAX_AGE_DAYS) flags.push("Oldest envelope (" + nice(oldest) + ") sat in the store " + daysBetween(oldest, p.picked_up_on) + " days — pick up within " + MAX_AGE_DAYS + ".");
   return { envelopes: envs, flags: flags, counted: counted };
 }
 
