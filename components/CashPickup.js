@@ -17,11 +17,28 @@ function money(n) { return n == null || !isFinite(Number(n)) ? "—" : "$" + Num
 function day(ymd) { return ymd ? new Date(ymd + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : "—"; }
 function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "America/Indiana/Indianapolis" }); }
 function n(v) { var x = Number(String(v == null ? "" : v).replace(/[$,\s]/g, "")); return v === "" || v == null || !isFinite(x) ? null : Math.round(x * 100) / 100; }
+// Phone photos are 2-4 MB; Vercel refuses a request over 4.5 MB, and a pickup
+// sends a log photo AND a slip photo. Shrink to 1600 px on the long side as a
+// JPEG (still easily readable) before sending.
+var MAX_SIDE = 1600;
 function toB64(file) {
   return new Promise(function (res, rej) {
     var fr = new FileReader();
-    fr.onload = function () { var s = String(fr.result); res({ data: s.slice(s.indexOf(",") + 1), media_type: file.type || "image/jpeg", name: file.name, preview: s }); };
     fr.onerror = function () { rej(new Error("Could not read the photo.")); };
+    fr.onload = function () {
+      var src = String(fr.result);
+      var img = new Image();
+      img.onerror = function () { rej(new Error("That file is not a photo this page can read.")); };
+      img.onload = function () {
+        var k = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        var out = c.toDataURL("image/jpeg", 0.85);
+        res({ data: out.slice(out.indexOf(",") + 1), media_type: "image/jpeg", name: file.name, preview: out });
+      };
+      img.src = src;
+    };
     fr.readAsDataURL(file);
   });
 }
