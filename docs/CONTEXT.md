@@ -1950,6 +1950,35 @@ besides matt and I seeing the bonus ledger. Inventory managers/Duncan should hav
   • `weekly-goal` HTTP-calls `/api/dialpad/scorecard` from the server (gotcha #1) and was already broken; now it
     would also be refused. Not changed.
 
+10bv. **Cash pickups & bank deposits — SHIPPED 2026-12-14** (`0e345f8`…`8ac1df2`). Eric, after Matt's Dec 14
+deposit email: *"show or get a picture of the deposit sheets ... and then the deposit slip from the bank. There should
+also be a by-the-way check from Matt that each deposit matched"*, then *"a clear way for us to track this on the admin
+side"* + video instructions. **No migration**: `cash_pickups` (already in `migration_cash_controls.sql`) holds one row per
+STORE per pickup, the detail in `extracted` (envelopes, log photo paths, witness, slip read, flags, statement, review),
+and `cash_closeouts.pickup_id` marks each close-out's envelope as picked up — so "still in the store" = close-outs with
+a drop and no pickup.
+  • **Matt, on his phone — `/closeout/pickup`** (`components/CashPickup.js`): store → 1 photo of the cash log (up to 4
+    pages) → 2 the store's waiting envelopes pre-filled from the close-outs, ✓ or *Different* (counted / log amount /
+    name on the log / note), *Envelope not listed* for one with no close-out, witness initials → 3 bank slip photo, read
+    by `AI_MODEL` (amount, transaction #, branch, time — the prompt refuses account numbers) → 4 close-outs vs count vs
+    slip, then Send. Photos are shrunk to 1600 px JPEG in the browser (Vercel refuses requests over 4.5 MB).
+  • **Flags** (server, `judge()` in `app/api/dialpad/cash-pickups/route.js`): envelope with no close-out · counted ≠
+    close-out or log · name on the log ≠ closer · count ≠ slip · no slip photo · no log photo · **no witness (flagged, not
+    blocked — a solo pickup must still be recorded truthfully)** · a close-out drop left in the store · oldest envelope
+    over **7 days** (`MAX_AGE_DAYS`).
+  • **Eric — Cash & Controls › Pickups & deposits** (`components/CashPickupsReview.js`): still-in-store per store,
+    pickups to review, deposits not ticked on the statement, total deposited; each pickup with every envelope against
+    its close-out, log and count, the photos, and sign-offs: *It's on the statement* and *Mark reviewed* (note required
+    when flagged), admin only. **Morning Brief card** for flagged pickups, overdue cash and unticked deposits.
+    `/closeout/pickup/guide`: the procedure in words + the two videos.
+  • **The real Dec 14 deposit is recorded** (entered by Eric's session from Matt's email photos, note says so):
+    Indianapolis $2,220 / slip #00176 — 5 flags (Dec 5 log reads Alyssa, close-out says Samuel; Nov 27 $300 and Nov 29
+    $430 predate close-outs; no witness; oldest 17 days). Fishers $985 / slip #00178 — 3 flags (Dec 2 $660 no close-out;
+    no witness; oldest 12 days). Every Dec 2+ envelope matched its close-out to the dollar. **Bloomington: $1,125 in 6
+    envelopes (Dec 3–12) still in the store.** Neither pickup ticked on the statement or reviewed — Eric's to do.
+  • Videos: `cash-controls/_guide/pickup.mp4` (Matt, ~2.5 min) and `_guide/pickup-review.mp4` (Eric, ~1.2 min), from real
+    captures of that entry; pipeline in the session scratchpad `vid4/`.
+
 ### Priority 4 — New capabilities Matt requested
 11. **Advanced Repair tab.** Per store + combined: monthly non-phone profit split by consoles / tablets / computers / misc (from `device_category`), total vs $15k, projected bonus, ticket counts, avg profit/ticket, turnaround time. Replaces Matt's manual "profitability by item type" screenshot. **Prereq: category diagnostic** — ~1,100 tickets show "unknown repair" in Insights; dump distinct `device_category` values + counts + summed profit per month; determine if unknowns are legacy or current grader failures; build explicit allowlist mapping raw values → 4 buckets with a visible "uncategorized" row (never silently drop). Watches → misc. Per-ticket bucket assignment, no line-item splitting.
 12. **Console demand analytics.** Keyword/device extraction from call transcripts ("how many PS5 opportunity calls in Indy this month?") surfaced on the Advanced Repair tab → answers whether the constraint is call volume (marketing) vs conversion (pricing/turnaround/phone skills).
@@ -2003,6 +2032,9 @@ besides matt and I seeing the bonus ledger. Inventory managers/Duncan should hav
 ---
 
 ## 8. Recent changes log
+- **2026-12-14** — **Cash pickups & deposits** (§ 10bv): Matt records each store's pickup on his phone (log photo,
+  envelopes checked against the close-outs, witness, bank slip read off its photo); Eric reviews under Cash & Controls,
+  ticks the bank statement and marks reviewed. The real Dec 14 deposit is the first record. Two narrated videos.
 - **2026-12-10 (later)** — **Locked down** (§ 10bu): Bonus Ledger admin only; five routes that served pay and
   profit to anyone with the URL now need a login; Inventory Managers and the ARM get their own views.
 - **2026-12-10** — **Matt's 12-10 list** (§ 10bt): Company Directory, Coaching & Training (levels with
