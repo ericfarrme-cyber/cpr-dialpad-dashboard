@@ -229,8 +229,8 @@ export default function KnowledgeHub() {
           </div>}
           {total > 0 && !results.length && <div style={Object.assign({}, card, { padding: 24, textAlign: "center", color: "var(--text-secondary)" })}>Nothing matches “{q}”{cat !== "all" ? " in " + catOf(cat).label : ""}. Try fewer words{cat !== "all" ? " or All categories" : ""}.</div>}
 
-          <div style={{ display: "grid", gridTemplateColumns: open ? "minmax(260px, 380px) minmax(0, 1fr)" : "1fr", gap: 14, alignItems: "start" }}>
-            {results.length > 0 && <div style={{ display: "grid", gap: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start" }}>
+            {results.length > 0 && <div style={{ display: "grid", gap: 8, flex: open ? "1 1 260px" : "1 1 100%", maxWidth: open ? 380 : "none", minWidth: 0 }}>
               {results.map(function (r, i) {
                 var doc = r.doc, c = catOf(doc.category), on = openId === doc.id;
                 var snip = q ? snippet(doc, qw) : (doc.body ? snippet(doc, []) : "");
@@ -267,7 +267,7 @@ function Detail({ doc, canEdit, post, onClose, onEdit, onRemoved }) {
     try { await post({ action: "remove", id: doc.id }); onRemoved(); } catch (e) { setErr(e.message); }
   }
   return (
-    <article className="kh-in" style={Object.assign({}, card, { padding: 20, display: "grid", gap: 14, position: "sticky", top: 12 })}>
+    <article className="kh-in" style={Object.assign({}, card, { padding: 20, display: "grid", gap: 14, flex: "999 1 420px", minWidth: 0 })}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ color: c.color, fontSize: 11.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase" }}>{c.icon} {c.label}</div>
@@ -313,7 +313,7 @@ function Editor({ doc, categories, post, onCancel, onSaved }) {
   return (
     <section className="kh-in" style={Object.assign({}, card, { padding: 20, display: "grid", gap: 14 })}>
       <div style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 16 }}>{doc ? "Edit policy" : "Add a policy"}</div>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(160px, 1fr)", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
         <label><span style={lbl}>Title — what people will search for</span><input value={title} onChange={function (e) { setTitle(e.target.value); }} placeholder="e.g. Data Transfer Process: Phones" style={inp} /></label>
         <label><span style={lbl}>Category</span><select value={category} onChange={function (e) { setCategory(e.target.value); }} style={inp}>{categories.map(function (k) { return <option key={k} value={k}>{catOf(k).label}</option>; })}</select></label>
       </div>

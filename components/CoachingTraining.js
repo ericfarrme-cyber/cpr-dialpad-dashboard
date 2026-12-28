@@ -500,7 +500,7 @@ function Announcements({ d, post, reload }) {
       </div>
       {isAdmin && open && (
         <div className="ct-in" style={Object.assign({}, card, { display: "grid", gap: 10 })}>
-          <div style={{ display: "grid", gridTemplateColumns: "150px minmax(0, 1fr) 150px 130px", gap: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
             <label><span style={lbl}>Date sent</span><input type="date" max={todayStr()} value={f.date} onChange={function (e) { setF(Object.assign({}, f, { date: e.target.value })); }} style={inp} /></label>
             <label><span style={lbl}>Title (optional)</span><input value={f.title} onChange={function (e) { setF(Object.assign({}, f, { title: e.target.value })); }} placeholder="e.g. New data transfer pricing" style={inp} /></label>
             <label><span style={lbl}>Sent to</span><select value={f.audience} onChange={function (e) { setF(Object.assign({}, f, { audience: e.target.value })); }} style={inp}>{(d.audiences || Object.keys(AUD)).map(function (k) { return <option key={k} value={k}>{AUD[k] || k}</option>; })}</select></label>
