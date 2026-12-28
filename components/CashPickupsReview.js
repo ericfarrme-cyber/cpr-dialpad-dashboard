@@ -134,7 +134,7 @@ export default function CashPickupsReview() {
           {d.in_store.map(function (s) {
             return <div key={s.store} style={{ borderRadius: 12, padding: "12px 14px", background: "var(--bg-card-inner)", borderTop: "3px solid " + COLOR[s.store], display: "grid", gap: 4 }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b style={{ color: COLOR[s.store] }}>{LABEL[s.store]}</b><b style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>{money(s.amount)}</b></div>
-              <div style={{ fontSize: 12.5, color: s.overdue ? "var(--red)" : "var(--text-secondary)", fontWeight: s.overdue ? 700 : 400 }}>{s.count ? s.count + " envelope" + (s.count > 1 ? "s" : "") + " · oldest " + day(s.oldest) + " (" + s.oldest_days + " days)" : "Nothing waiting"}</div>
+              <div style={{ fontSize: 12.5, color: s.overdue ? "var(--red)" : "var(--text-secondary)", fontWeight: s.overdue ? 700 : 400 }}>{s.count ? s.count + " envelope" + (s.count > 1 ? "s" : "") + " · oldest " + day(s.oldest) + " (" + s.oldest_days + " day" + (s.oldest_days === 1 ? "" : "s") + ")" : "Nothing waiting"}</div>
               {s.count > 0 && <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{s.envelopes.map(function (e) { return day(e.business_date).replace(/^\w+, /, "") + " " + money(e.amount); }).join(" · ")}</div>}
             </div>;
           })}
@@ -204,7 +204,7 @@ function Pickup({ p, isAdmin, post }) {
       <button onClick={function () { setOpen(!open); }} aria-expanded={open} style={{ width: "100%", display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between", padding: "12px 16px", border: "none", borderTop: "4px solid " + COLOR[p.store], background: "transparent", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
         <span style={{ display: "grid", gap: 2 }}>
           <span style={{ fontSize: 16, fontWeight: 800, color: "var(--text-primary)" }}>{LABEL[p.store]}</span>
-          <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{envs.length} envelopes · {day(p.period_from)} – {day(p.period_to)} · slip {p.deposit_slip_ref ? "#" + p.deposit_slip_ref : "—"} · {money(p.bank_deposit_amount)}</span>
+          <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{envs.length} envelope{envs.length === 1 ? "" : "s"} · {day(p.period_from)} – {day(p.period_to)} · slip {p.deposit_slip_ref ? "#" + p.deposit_slip_ref : "—"} · {money(p.bank_deposit_amount)}</span>
         </span>
         <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <span style={{ padding: "4px 10px", borderRadius: 999, background: tint(st.c, 14), color: st.c, fontSize: 12, fontWeight: 800 }}>{st.t}</span>
