@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip } from "recharts";
 import { STORES } from "@/lib/constants";
 import EmployeeBreakdown from "@/components/EmployeeBreakdown";
+import { useAuditTrend, trendFor, TrendBadge, TrendLine } from "@/components/AuditTrend";
 
 var STORE_KEYS = Object.keys(STORES);
 
@@ -78,6 +79,8 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
   };
 
   useEffect(function() { loadScorecard(); }, [selectedPeriod]);
+  // 3-month rolling audit trend (Matt, 2026-12-22). Display only.
+  var auditTrend = useAuditTrend(selectedPeriod, data && data.period === selectedPeriod ? data.employeeScores : null);
 
   if (loading) return <div style={{ padding: 40, textAlign: "center", color: "var(--text-muted)" }}>Calculating scores...</div>;
   if (!data) return <div style={{ padding: 40, textAlign: "center", color: "var(--text-muted)" }}>No scorecard data available.</div>;
@@ -344,6 +347,7 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
                     <div style={{ textAlign: "center" }}>
                       <div style={{ color: "var(--text-secondary)", fontSize: 9, textTransform: "uppercase" }}>Audit</div>
                       <div style={{ color: scoreColor(emp.audit.score), fontSize: 14, fontWeight: 700 }}>{emp.audit.score}</div>
+                      {auditTrend.months && <TrendBadge trend={trendFor(emp.name, auditTrend.months)} periods={auditTrend.periods} />}
                     </div>
                     <div style={{ textAlign: "center" }}>
                       <div style={{ color: "var(--text-secondary)", fontSize: 9, textTransform: "uppercase" }}>Compliance</div>
@@ -416,6 +420,7 @@ export default function ScorecardTab({ storeFilter, viewAs, viewEmployee }) {
                             <div style={{ marginTop: 10, padding: "6px 10px", borderRadius: 6, background: "var(--bg-card-inner)", display: "flex", justifyContent: "space-between" }}>
                               <span style={{ color: "var(--text-secondary)", fontSize: 10 }}>{emp.audit.total_audits + " audits (" + emp.audit.opp_audits + " opportunity)"}</span>
                             </div>
+                            {auditTrend.months ? <TrendLine trend={trendFor(emp.name, auditTrend.months)} periods={auditTrend.periods} /> : auditTrend.error ? <div style={{ marginTop: 8, fontSize: 10.5, color: "var(--red)" }}>3-month trend could not load: {auditTrend.error}</div> : null}
                           </div>
                         ) : (
                           <div style={{ color: "var(--text-muted)", fontSize: 11, padding: 12, textAlign: "center" }}>No audits yet</div>
