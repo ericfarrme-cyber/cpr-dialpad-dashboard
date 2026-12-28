@@ -230,7 +230,7 @@ export default function KnowledgeHub() {
           {total > 0 && !results.length && <div style={Object.assign({}, card, { padding: 24, textAlign: "center", color: "var(--text-secondary)" })}>Nothing matches “{q}”{cat !== "all" ? " in " + catOf(cat).label : ""}. Try fewer words{cat !== "all" ? " or All categories" : ""}.</div>}
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start" }}>
-            {results.length > 0 && <div style={{ display: "grid", gap: 8, flex: open ? "1 1 260px" : "1 1 100%", maxWidth: open ? 380 : "none", minWidth: 0 }}>
+            {results.length > 0 && <div style={{ display: "grid", gap: 8, flex: open ? "0 1 340px" : "1 1 100%", minWidth: 0 }}>
               {results.map(function (r, i) {
                 var doc = r.doc, c = catOf(doc.category), on = openId === doc.id;
                 var snip = q ? snippet(doc, qw) : (doc.body ? snippet(doc, []) : "");
