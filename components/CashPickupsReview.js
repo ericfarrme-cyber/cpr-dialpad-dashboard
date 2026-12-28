@@ -3,7 +3,11 @@
 // envelope against its close-out, the log and slip photos, and the sign-offs —
 // Matt's count, the witness, the bank statement, Eric's review. Plus what is
 // still sitting in each store. Rules: app/api/dialpad/cash-pickups/route.js.
-import { useCallback, useEffect, useState } from "react";
+//
+// Matt, 2026-12-22: sort by "deposited this month", "deposited 30 days", and by
+// deposit amount per store per month. A deposit counts on the day it was picked
+// up and taken to the bank (picked_up_on) -- the day on the slip.
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 
 var LABEL = { fishers: "Fishers", bloomington: "Bloomington", indianapolis: "Indianapolis" };
@@ -12,6 +16,12 @@ function money(n) { return n == null || !isFinite(Number(n)) ? "—" : "$" + Num
 function day(ymd) { return ymd ? new Date(String(ymd).slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : "—"; }
 function when(iso) { return iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""; }
 function tint(c, p) { return "color-mix(in srgb, " + c + " " + (p || 14) + "%, transparent)"; }
+function addDays(ymd, n) { var d = new Date(ymd + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function monthLabel(ym) { return new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1)).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }); }
+var HISTORY_DAYS = 365;
+var RANGES = [["month", "This month"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["all", "Last 12 months"]];
+var SORTS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["largest", "Largest deposit"], ["smallest", "Smallest deposit"], ["store", "By store"]];
+var STORE_ORDER = ["fishers", "bloomington", "indianapolis"];
 var card = { background: "var(--bg-card)", border: "1px solid var(--border-light)", borderRadius: 14 };
 var CHECK = {
   matches: { t: "Matches", c: "var(--green)" },
@@ -29,10 +39,12 @@ export default function CashPickupsReview() {
   var auth = useAuth();
   var [d, setD] = useState(null);
   var [err, setErr] = useState(null);
+  var [range, setRange] = useState("month");
+  var [sort, setSort] = useState("newest");
   var load = useCallback(async function () {
     setErr(null);
     try {
-      var r = await auth.authFetch("/api/dialpad/cash-pickups?action=list&days=90");
+      var r = await auth.authFetch("/api/dialpad/cash-pickups?action=list&days=" + HISTORY_DAYS);
       var j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "HTTP " + r.status);
       setD(j);
@@ -46,13 +58,42 @@ export default function CashPickupsReview() {
     load();
   }
 
+  var view = useMemo(function () {
+    if (!d || d.not_configured) return null;
+    var today = d.today;
+    var from = range === "month" ? today.slice(0, 7) + "-01" : range === "30" ? addDays(today, -29) : range === "90" ? addDays(today, -89) : addDays(today, -(d.days - 1));
+    var inRange = d.pickups.filter(function (p) { return p.picked_up_on >= from && p.picked_up_on <= today; });
+    var amt = function (p) { return Number(p.bank_deposit_amount || 0); };
+    var sorted = inRange.slice().sort(function (a, b) {
+      if (sort === "largest") return amt(b) - amt(a) || (a.picked_up_on < b.picked_up_on ? 1 : -1);
+      if (sort === "smallest") return amt(a) - amt(b) || (a.picked_up_on < b.picked_up_on ? 1 : -1);
+      if (sort === "oldest") return a.picked_up_on < b.picked_up_on ? -1 : a.picked_up_on > b.picked_up_on ? 1 : 0;
+      if (sort === "store") return STORE_ORDER.indexOf(a.store) - STORE_ORDER.indexOf(b.store) || (a.picked_up_on < b.picked_up_on ? 1 : -1);
+      return a.picked_up_on < b.picked_up_on ? 1 : a.picked_up_on > b.picked_up_on ? -1 : 0;
+    });
+    var byStore = {}; STORE_ORDER.forEach(function (s) { byStore[s] = { amount: 0, count: 0 }; });
+    inRange.forEach(function (p) { if (byStore[p.store]) { byStore[p.store].amount += amt(p); byStore[p.store].count++; } });
+    // Month x store grid over everything loaded (12 months), independent of the range.
+    var months = {};
+    d.pickups.forEach(function (p) {
+      var m = p.picked_up_on.slice(0, 7);
+      var row = months[m] || (months[m] = { month: m, total: 0, count: 0, fishers: 0, bloomington: 0, indianapolis: 0 });
+      if (row[p.store] != null) row[p.store] += amt(p);
+      row.total += amt(p); row.count++;
+    });
+    return { from: from, inRange: inRange, sorted: sorted, total: inRange.reduce(function (a, p) { return a + amt(p); }, 0), byStore: byStore, months: Object.values(months) };
+  }, [d, range, sort]);
+
   if (err && !d) return <div role="alert" style={Object.assign({}, card, { padding: 16, color: "var(--red)" })}>Pickups could not load: {err}</div>;
   if (!d) return <div style={{ padding: 30, color: "var(--text-secondary)", textAlign: "center" }}>Loading pickups…</div>;
   if (d.not_configured) return <div style={Object.assign({}, card, { padding: 16 })}>Run sql/migration_cash_controls.sql first.</div>;
 
-  // Group pickups by trip (same day, same person).
+  // Group pickups by trip (same day, same person) when sorted by date; any other
+  // sort lists each store's deposit on its own so the order means what it says.
+  var byTrip = sort === "newest" || sort === "oldest";
   var trips = [];
-  d.pickups.forEach(function (p) {
+  view.sorted.forEach(function (p) {
+    if (!byTrip) { trips.push({ key: "p" + p.id, date: p.picked_up_on, by: p.picked_up_by, rows: [p], single: true }); return; }
     var key = p.picked_up_on + "|" + p.picked_up_by;
     var t = trips.find(function (x) { return x.key === key; });
     if (!t) { t = { key: key, date: p.picked_up_on, by: p.picked_up_by, rows: [] }; trips.push(t); }
@@ -78,7 +119,7 @@ export default function CashPickupsReview() {
         {[["Still in the stores", money(stuck), overdue.length ? overdue.length + " store" + (overdue.length > 1 ? "s" : "") + " over " + d.max_age_days + " days" : "nothing overdue", overdue.length ? "var(--red)" : "var(--green)"],
           ["Pickups to review", String(open), open ? "flagged, waiting on you" : "none flagged", open ? "var(--orange)" : "var(--green)"],
           ["Bank statement", String(noStatement), noStatement ? "deposit" + (noStatement > 1 ? "s" : "") + " not ticked off yet" : "all ticked off", noStatement ? "var(--orange)" : "var(--green)"],
-          ["Deposited · " + d.days + " days", money(d.pickups.reduce(function (a, p) { return a + Number(p.bank_deposit_amount || 0); }, 0)), d.pickups.length + " slip" + (d.pickups.length === 1 ? "" : "s"), "var(--text-secondary)"]].map(function (t) {
+          ["Deposited · " + (RANGES.find(function (r) { return r[0] === range; }) || RANGES[0])[1].toLowerCase(), money(view.total), view.inRange.length + " slip" + (view.inRange.length === 1 ? "" : "s") + " since " + day(view.from), "var(--text-secondary)"]].map(function (t) {
           return <div key={t[0]} className="pr-in" style={Object.assign({}, card, { padding: "14px 16px", display: "grid", gap: 3 })}>
             <div style={{ fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: "var(--text-secondary)", fontWeight: 700 }}>{t[0]}</div>
             <div style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>{t[1]}</div>
@@ -100,15 +141,40 @@ export default function CashPickupsReview() {
         </div>
       </div>
 
+      <DepositsByMonth months={view.months} days={d.days} />
+
+      <div className="pr-in" style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+        <div role="radiogroup" aria-label="Deposits from" style={{ display: "flex", gap: 4, background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 999, padding: 3 }}>
+          {RANGES.map(function (r) {
+            var on = range === r[0];
+            return <button key={r[0]} role="radio" aria-checked={on} onClick={function () { setRange(r[0]); }} style={{ padding: "7px 14px", borderRadius: 999, border: "none", cursor: "pointer", fontSize: 12.5, fontWeight: 800, fontFamily: "inherit", background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "var(--text-secondary)" }}>{r[1]}</button>;
+          })}
+        </div>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--text-secondary)" }}>Sort
+          <select value={sort} onChange={function (e) { setSort(e.target.value); }} style={{ minHeight: 36, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-card)", color: "var(--text-primary)", fontFamily: "inherit", fontSize: 13 }}>
+            {SORTS.map(function (s) { return <option key={s[0]} value={s[0]}>{s[1]}</option>; })}
+          </select>
+        </label>
+      </div>
+      <div className="pr-in" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+        {STORE_ORDER.map(function (s) {
+          var b = view.byStore[s];
+          return <div key={s} style={Object.assign({}, card, { padding: "10px 14px", borderLeft: "4px solid " + COLOR[s], display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 })}>
+            <span style={{ fontWeight: 800, color: COLOR[s] }}>{LABEL[s]}</span>
+            <span style={{ textAlign: "right" }}><b style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>{money(b.amount)}</b><div style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>{b.count} deposit{b.count === 1 ? "" : "s"}</div></span>
+          </div>;
+        })}
+      </div>
+
       {err && <div role="alert" style={{ color: "var(--red)", fontSize: 13 }}>{err}</div>}
-      {!trips.length && <div style={Object.assign({}, card, { padding: 20, color: "var(--text-secondary)", textAlign: "center" })}>No pickups recorded in the last {d.days} days.</div>}
+      {!trips.length && <div style={Object.assign({}, card, { padding: 20, color: "var(--text-secondary)", textAlign: "center" })}>No deposits {range === "month" ? "so far this month" : "since " + day(view.from)}.</div>}
       {trips.map(function (t) {
         var total = t.rows.reduce(function (a, p) { return a + Number(p.bank_deposit_amount || 0); }, 0);
         return (
           <div key={t.key} className="pr-in" style={{ display: "grid", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
-              <div style={{ fontSize: 17, fontWeight: 800, color: "var(--text-primary)" }}>{day(t.date)} pickup · {t.by}</div>
-              <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{t.rows.length} store{t.rows.length > 1 ? "s" : ""} · {money(total)} deposited</div>
+              <div style={{ fontSize: t.single ? 14 : 17, fontWeight: 800, color: "var(--text-primary)" }}>{day(t.date)} pickup · {t.by}</div>
+              {!t.single && <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{t.rows.length} store{t.rows.length > 1 ? "s" : ""} · {money(total)} deposited</div>}
             </div>
             {t.rows.map(function (p) { return <Pickup key={p.id} p={p} isAdmin={d.is_admin} post={post} />; })}
           </div>
@@ -212,5 +278,53 @@ function Pickup({ p, isAdmin, post }) {
         </div>
       )}
     </section>
+  );
+}
+
+// Deposits per store per month, any column sortable (Matt, 2026-12-22).
+function DepositsByMonth({ months, days }) {
+  var [key, setKey] = useState("month");
+  var [desc, setDesc] = useState(true);
+  if (!months.length) return null;
+  var rows = months.slice().sort(function (a, b) {
+    var x = key === "month" ? a.month : a[key], y = key === "month" ? b.month : b[key];
+    return (x < y ? -1 : x > y ? 1 : 0) * (desc ? -1 : 1);
+  });
+  var cols = [["month", "Month", null]].concat(STORE_ORDER.map(function (s) { return [s, LABEL[s], COLOR[s]]; })).concat([["total", "All stores", null]]);
+  var sum = function (k) { return months.reduce(function (a, m) { return a + m[k]; }, 0); };
+  function th(c) {
+    var on = key === c[0];
+    return <th key={c[0]} scope="col" aria-sort={on ? (desc ? "descending" : "ascending") : "none"} style={{ textAlign: c[0] === "month" ? "left" : "right" }}>
+      <button onClick={function () { if (on) setDesc(!desc); else { setKey(c[0]); setDesc(true); } }} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit", letterSpacing: "inherit", textTransform: "inherit", color: on ? "var(--text-primary)" : c[2] || "var(--text-secondary)", fontWeight: 800 }}>
+        {c[1]} <span aria-hidden="true" style={{ opacity: on ? 1 : .35 }}>{on ? (desc ? "▼" : "▲") : "↕"}</span>
+      </button>
+    </th>;
+  }
+  return (
+    <div className="pr-in" style={Object.assign({}, card, { padding: 16, display: "grid", gap: 10 })}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ fontWeight: 800, color: "var(--text-primary)" }}>Deposits by store and month</div>
+        <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>Click a column to sort · by the day each deposit went to the bank · last {Math.round(days / 30.4)} months</div>
+      </div>
+      <div style={{ overflowX: "auto", border: "1px solid var(--border-light)", borderRadius: 12 }}>
+        <table className="pr-t">
+          <thead><tr>{cols.map(th)}</tr></thead>
+          <tbody>
+            {rows.map(function (m) {
+              return <tr key={m.month}>
+                <th scope="row" style={{ fontWeight: 700 }}>{monthLabel(m.month)}</th>
+                {STORE_ORDER.map(function (s) { return <td key={s} style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: m[s] ? "var(--text-primary)" : "var(--text-muted)" }}>{m[s] ? money(m[s]) : "—"}</td>; })}
+                <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: 800 }}>{money(m.total)}<div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 500 }}>{m.count} deposit{m.count === 1 ? "" : "s"}</div></td>
+              </tr>;
+            })}
+          </tbody>
+          {rows.length > 1 && <tfoot><tr>
+            <th scope="row">Total</th>
+            {STORE_ORDER.map(function (s) { return <td key={s} style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(sum(s))}</td>; })}
+            <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(sum("total"))}</td>
+          </tr></tfoot>}
+        </table>
+      </div>
+    </div>
   );
 }
