@@ -28,6 +28,13 @@
 // POST {action:"remove_doc", id}                                     admin
 // POST {action:"set_training", name, training:{level, signed_by, signed_on, sign_note,
 //        board_training_started_on, board_capable, plan, notes}}
+// POST {action:"add_announcement", announcement:{posted_on, title, body, channel, audience}}   admin
+// POST {action:"remove_announcement", id}                                                    admin
+//
+// Announcements (Matt, 2026-12-22): "a section where I can record announcements or
+// policy changes I communicate to staff via Slack ... just be for a log/paper
+// trail." Table staff_announcements (sql/migration_knowledge_hub.sql). Nothing is
+// posted anywhere; admins write, the ARM can read.
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -46,6 +53,8 @@ var MARK_LEVELS = ["coaching", "verbal", "written", "final"];
 var NOTE_KINDS = ["note", "lateness", "praise"];
 var DOC_TYPES = ["coaching_form", "training", "other"];
 var DOCS_BUCKET = "employee-docs";
+var ANN_MIGRATION = "sql/migration_knowledge_hub.sql";
+var AUDIENCES = ["all", "fishers", "bloomington", "indianapolis", "managers"];
 var LATE_DAYS = 90;
 
 function json(d, s) { return NextResponse.json(d, { status: s || 200 }); }
@@ -91,6 +100,7 @@ export async function GET(request) {
     var signoffs = await soft(supabase.from("employee_training_signoffs").select("*").order("signed_on", { ascending: false }).order("id", { ascending: false }), "employee_training_signoffs");
     var notes = await soft(supabase.from("employee_notes").select("*").order("note_date", { ascending: false }).order("id", { ascending: false }), "employee_notes");
     var docs = await soft(supabase.from("employee_documents").select("*").order("uploaded_at", { ascending: false }), "employee_documents");
+    var ann = await soft(supabase.from("staff_announcements").select("*").order("posted_on", { ascending: false }).order("id", { ascending: false }), "staff_announcements");
     for (var i = 0; i < docs.rows.length; i++) {
       var su = await supabase.storage.from(DOCS_BUCKET).createSignedUrl(docs.rows[i].path, 3600);
       docs.rows[i].url = su.data ? su.data.signedUrl : null;
@@ -141,6 +151,7 @@ export async function GET(request) {
     return json({
       success: true, today: today, people: people, levels: LEVELS, trainee_months: TRAINEE_MONTHS,
       mark_levels: MARK_LEVELS, note_kinds: NOTE_KINDS, doc_types: DOC_TYPES,
+      announcements: ann.rows, announcements_unavailable: ann.missing ? ANN_MIGRATION : null, audiences: AUDIENCES,
       late_days: LATE_DAYS, late_after_min: LATE_AFTER_MIN, late_error: lateError,
       not_configured: missing ? MIGRATION : null, discipline_unavailable: marks.missing,
       me: { name: a.who.name, is_admin: a.isAdmin },
@@ -243,6 +254,25 @@ export async function POST(request) {
       var dd = await supabase.from("employee_documents").delete().eq("id", cd.data.id);
       if (dd.error) throw new Error(dd.error.message);
       await supabase.storage.from(DOCS_BUCKET).remove([cd.data.path]);
+      return json({ success: true });
+    }
+    if (act === "add_announcement") {
+      if (!a.isAdmin) return json({ success: false, error: "Only an admin records an announcement." }, 403);
+      var an = body.announcement || {};
+      var ab = an.body == null ? "" : String(an.body).trim().slice(0, 20000);
+      if (!ab) return json({ success: false, error: "Paste the announcement — the text is the record." }, 400);
+      var ai = await supabase.from("staff_announcements").insert({
+        posted_on: day(an.posted_on, "Date sent", true), title: text(an.title, 160), body: ab,
+        channel: text(an.channel, 40) || "Slack", audience: AUDIENCES.indexOf(an.audience) >= 0 ? an.audience : "all", recorded_by: a.by,
+      }).select("*").single();
+      if (ai.error) { if (isMissingTable(ai.error)) return json({ success: false, error: "Run " + ANN_MIGRATION + " in Supabase first." }, 503); throw new Error(ai.error.message); }
+      return json({ success: true, announcement: ai.data });
+    }
+    if (act === "remove_announcement") {
+      if (!a.isAdmin) return json({ success: false, error: "Only an admin removes an announcement." }, 403);
+      var ad = await supabase.from("staff_announcements").delete().eq("id", parseInt(body.id, 10)).select("id");
+      if (ad.error) { if (isMissingTable(ad.error)) return json({ success: false, error: "Run " + ANN_MIGRATION + " in Supabase first." }, 503); throw new Error(ad.error.message); }
+      if (!ad.data || !ad.data.length) return json({ success: false, error: "That announcement is already gone." }, 404);
       return json({ success: true });
     }
     if (act === "set_training") {

@@ -7,6 +7,7 @@ import { useTheme, ThemeToggle } from "@/components/ThemeProvider";
 import MyPerformanceTab from "@/components/MyPerformanceTab";
 import StoreTasks from "@/components/StoreTasks";
 import CompanyDirectory from "@/components/CompanyDirectory";
+import KnowledgeHub from "@/components/KnowledgeHub";
 import AdvancedRepairsWidget from "@/components/AdvancedRepairsWidget";
 import { STORES } from "@/lib/constants";
 import TVLink from "@/components/TVLink";
@@ -777,10 +778,10 @@ function StoreDashboard() {
       <div style={{ padding:28,maxWidth:1300,margin:"0 auto" }}>
 
         {/* Section nav */}
-        <div style={{ display:"flex",gap:4,marginBottom:24 }}>
+        <div style={{ display:"flex",flexWrap:"wrap",gap:4,marginBottom:24 }}>
           {/* Matt, 2026-12-10: "Reviews & SEO" and "Analytics" removed for now (the
               sections stay in the code, unreachable); Company Directory added. */}
-          {[{id:"overview",label:"\uD83C\uDFEA Store Overview"},{id:"appointments",label:"\uD83D\uDCC5 Appointments"},{id:"performance",label:"\uD83C\uDFAF My Performance"}].concat(hasTasks ? [{id:"tasks",label:"\uD83E\uDDF0 Store Tasks"}] : []).concat([{id:"directory",label:"\uD83D\uDCC7 Company Directory",wip:true}]).map(function(v) {
+          {[{id:"overview",label:"\uD83C\uDFEA Store Overview"},{id:"appointments",label:"\uD83D\uDCC5 Appointments"},{id:"performance",label:"\uD83C\uDFAF My Performance"}].concat(hasTasks ? [{id:"tasks",label:"\uD83E\uDDF0 Store Tasks"}] : []).concat([{id:"knowledge",label:"\uD83D\uDCDA Knowledge Hub"},{id:"directory",label:"\uD83D\uDCC7 Company Directory",wip:true}]).map(function(v) {
             return <button key={v.id} onClick={function(){setSection(v.id);}} style={{ padding:"10px 18px",borderRadius:8,border:"none",cursor:"pointer",background:section===v.id?"#7B2FFF22":"var(--bg-card)",color:section===v.id?"var(--purple)":"var(--text-secondary)",fontSize:13,fontWeight:600,display:"flex",alignItems:"center",gap:6 }}>{v.label}{v.wip && <span style={{ fontSize:9,fontWeight:800,letterSpacing:".08em",padding:"2px 6px",borderRadius:999,background:"var(--bg-card-inner)",color:"var(--orange)" }}>WIP</span>}</button>;
           })}
         </div>
@@ -2180,6 +2181,11 @@ function StoreDashboard() {
         {/* ═══ STORE TASKS (duties) ═══ */}
         {section === "tasks" && hasTasks && (
           <StoreTasks auth={auth} store={store} />
+        )}
+
+        {/* ═══ KNOWLEDGE HUB (Matt 2026-12-22) — every role reads; admins edit ═══ */}
+        {section === "knowledge" && (
+          <KnowledgeHub />
         )}
 
         {/* ═══ COMPANY DIRECTORY (WIP, Matt 2026-12-10) ═══ */}

@@ -6,6 +6,8 @@
 //                sit underneath, unchanged.
 //   Training  -- technician levels 1-5, sign-offs, board-level start and
 //                "board-level repair capable", plan and notes.
+//   Announcements -- Matt's announcements and policy changes, pasted from Slack as
+//                a paper trail (Matt, 2026-12-22). Admins write; the ARM reads.
 // Admins and the Advanced Repair Manager only; the route enforces it.
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useAuth } from "@/components/AuthProvider";
@@ -73,10 +75,10 @@ export default function CoachingTraining() {
         <div>
           <div style={{ color: "var(--text-secondary)", fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase", fontWeight: 700 }}>Area Manager · Advanced Repair Manager · Admin</div>
           <h2 style={{ margin: "4px 0 2px", color: "var(--text-primary)", fontSize: 22, fontWeight: 800 }}>Coaching &amp; Training</h2>
-          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{tab === "coaching" ? "Everything recorded by hand about a person. Marks added here show on the Full Breakdown straight away." : "Technician levels, who signed each move off, and who can take board-level work."}</div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{tab === "coaching" ? "Everything recorded by hand about a person. Marks added here show on the Full Breakdown straight away." : tab === "training" ? "Technician levels, who signed each move off, and who can take board-level work." : "What was announced to staff, and when. A record only — nothing here is posted anywhere."}</div>
         </div>
-        <div role="tablist" aria-label="Coaching or Training" style={{ display: "flex", background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 999, padding: 3 }}>
-          {[["coaching", "🎯 Coaching"], ["training", "🎓 Training"]].map(function (t) {
+        <div role="tablist" aria-label="Coaching, Training or Announcements" style={{ display: "flex", background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 999, padding: 3 }}>
+          {[["coaching", "🎯 Coaching"], ["training", "🎓 Training"], ["announcements", "📣 Announcements"]].map(function (t) {
             var on = tab === t[0];
             return <button key={t[0]} role="tab" aria-selected={on} onClick={function () { setTab(t[0]); }} style={{ padding: "8px 18px", borderRadius: 999, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 800, background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "var(--text-secondary)", transition: "background .2s, color .2s" }}>{t[1]}</button>;
           })}
@@ -100,6 +102,7 @@ export default function CoachingTraining() {
         </>
       )}
       {d && tab === "training" && <Training d={d} post={post} reload={load} />}
+      {d && tab === "announcements" && <Announcements d={d} post={post} reload={load} />}
     </div>
   );
 }
@@ -453,6 +456,87 @@ function TrainingEditor({ p, d, post, reload }) {
               <span>signed off by {s.signed_by}</span>
               {s.note && <span style={{ color: "var(--text-secondary)" }}>· {s.note}</span>}
             </div>;
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Announcements (Matt, 2026-12-22) ─────────────────────────────────────────────
+var AUD = { all: "All staff", fishers: "Fishers", bloomington: "Bloomington", indianapolis: "Indianapolis", managers: "Managers" };
+function Announcements({ d, post, reload }) {
+  var isAdmin = d.me && d.me.is_admin;
+  var [open, setOpen] = useState(false);
+  var [f, setF] = useState({ date: todayStr(), title: "", body: "", channel: "Slack", audience: "all" });
+  var [busy, setBusy] = useState(false);
+  var [err, setErr] = useState(null);
+  var [q, setQ] = useState("");
+  var list = d.announcements || [];
+  var shown = useMemo(function () {
+    var t = q.trim().toLowerCase();
+    if (!t) return list;
+    var ws = t.split(/\s+/);
+    return list.filter(function (x) { var h = ((x.title || "") + " " + x.body + " " + (AUD[x.audience] || "")).toLowerCase(); return ws.every(function (w) { return h.indexOf(w) >= 0; }); });
+  }, [list, q]);
+  async function save() {
+    setBusy(true); setErr(null);
+    try {
+      await post({ action: "add_announcement", announcement: { posted_on: f.date, title: f.title, body: f.body, channel: f.channel, audience: f.audience } });
+      setF({ date: todayStr(), title: "", body: "", channel: "Slack", audience: "all" }); setOpen(false); reload();
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  async function remove(x) {
+    if (!window.confirm("Remove the " + fmt(x.posted_on) + " announcement from the log? This can't be undone.")) return;
+    try { await post({ action: "remove_announcement", id: x.id }); reload(); } catch (e) { setErr(e.message); }
+  }
+  if (d.announcements_unavailable) return <div role="status" className="ct-in" style={Object.assign({}, card, { color: "var(--text-body)", fontSize: 13.5 })}>The announcements log switches on when <b>{d.announcements_unavailable}</b> is run in Supabase.</div>;
+  return (
+    <div style={{ display: "grid", gap: 14 }}>
+      <div className="ct-in" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <input type="search" value={q} onChange={function (e) { setQ(e.target.value); }} placeholder={list.length ? "Search " + list.length + " announcement" + (list.length === 1 ? "" : "s") : "Search announcements"} aria-label="Search announcements" style={Object.assign({}, inp, { flex: "1 1 260px", width: "auto" })} />
+        {isAdmin && !open && <button onClick={function () { setOpen(true); }} style={btnP}>＋ Record an announcement</button>}
+      </div>
+      {isAdmin && open && (
+        <div className="ct-in" style={Object.assign({}, card, { display: "grid", gap: 10 })}>
+          <div style={{ display: "grid", gridTemplateColumns: "150px minmax(0, 1fr) 150px 130px", gap: 10 }}>
+            <label><span style={lbl}>Date sent</span><input type="date" max={todayStr()} value={f.date} onChange={function (e) { setF(Object.assign({}, f, { date: e.target.value })); }} style={inp} /></label>
+            <label><span style={lbl}>Title (optional)</span><input value={f.title} onChange={function (e) { setF(Object.assign({}, f, { title: e.target.value })); }} placeholder="e.g. New data transfer pricing" style={inp} /></label>
+            <label><span style={lbl}>Sent to</span><select value={f.audience} onChange={function (e) { setF(Object.assign({}, f, { audience: e.target.value })); }} style={inp}>{(d.audiences || Object.keys(AUD)).map(function (k) { return <option key={k} value={k}>{AUD[k] || k}</option>; })}</select></label>
+            <label><span style={lbl}>Channel</span><input value={f.channel} onChange={function (e) { setF(Object.assign({}, f, { channel: e.target.value })); }} style={inp} /></label>
+          </div>
+          <label><span style={lbl}>The announcement — paste it as sent</span><textarea rows={7} value={f.body} onChange={function (e) { setF(Object.assign({}, f, { body: e.target.value })); }} style={Object.assign({}, inp, { resize: "vertical", lineHeight: 1.5 })} /></label>
+          {err && <div role="alert" style={{ color: "var(--red)", fontSize: 13 }}>{err}</div>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button disabled={busy || !f.body.trim()} onClick={save} style={Object.assign({}, btnP, { opacity: busy || !f.body.trim() ? .5 : 1 })}>{busy ? "Saving…" : "Save to the log"}</button>
+            <button onClick={function () { setOpen(false); setErr(null); }} style={btnS}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {!open && err && <div role="alert" style={{ color: "var(--red)", fontSize: 13 }}>{err}</div>}
+      {!list.length && <div className="ct-in" style={Object.assign({}, card, { color: "var(--text-secondary)", textAlign: "center", padding: 34 })}>{isAdmin ? "Nothing recorded yet. Paste the next announcement you send on Slack so there's a record of it." : "No announcements have been recorded yet."}</div>}
+      {list.length > 0 && !shown.length && <div style={Object.assign({}, card, { color: "var(--text-secondary)", textAlign: "center" })}>Nothing matches “{q}”.</div>}
+      {shown.length > 0 && (
+        <div style={{ display: "grid", gap: 10 }}>
+          {shown.map(function (x, i) {
+            return (
+              <article key={x.id} className="ct-in" style={Object.assign({}, card, { animationDelay: Math.min(i, 10) * 35 + "ms", display: "grid", gridTemplateColumns: "92px minmax(0, 1fr)", gap: 16, padding: "16px 18px" })}>
+                <div style={{ borderRight: "1px solid var(--border-light)", paddingRight: 12 }}>
+                  <div style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 15, fontVariantNumeric: "tabular-nums" }}>{new Date(x.posted_on + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>{new Date(x.posted_on + "T12:00:00").getFullYear()}</div>
+                  <div style={{ marginTop: 8, display: "inline-block", padding: "2px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700, background: tint(x.audience === "all" ? "var(--cyan)" : x.audience === "managers" ? "var(--purple)" : sColor(x.audience), 14), color: x.audience === "all" ? "var(--cyan)" : x.audience === "managers" ? "var(--purple)" : sColor(x.audience) }}>{AUD[x.audience] || x.audience}</div>
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  {x.title && <div style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 15, marginBottom: 4 }}>{x.title}</div>}
+                  <div style={{ color: "var(--text-body)", fontSize: 13.5, lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{x.body}</div>
+                  <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 10, color: "var(--text-secondary)", fontSize: 11.5 }}>
+                    <span>via {x.channel || "Slack"} · recorded by {x.recorded_by || "—"}</span>
+                    {isAdmin && <button onClick={function () { remove(x); }} style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--text-secondary)", cursor: "pointer", fontSize: 12 }}>Remove</button>}
+                  </div>
+                </div>
+              </article>
+            );
           })}
         </div>
       )}
