@@ -50,19 +50,27 @@ function scoreDoc(doc, q) {
   }
   return { score: score, where: where };
 }
+// A highlight pattern per search word that matches the same words search does:
+// "transfer" lights up "transfers", "battery" lights up "batteries".
+function pattern(q) {
+  if (!q.length) return null;
+  return new RegExp("(" + q.map(function (w) {
+    var e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return (/^\w/.test(w) ? "\\b" : "") + (/y$/.test(w) && w.length > 3 ? e.slice(0, -1) + "(?:y|ies)" : e + "[a-z]*");
+  }).join("|") + ")", "ig");
+}
 function snippet(doc, q) {
   var src = (doc.body || "") + "\n" + (doc.search_text || "");
   if (!src.trim()) return "";
   var flat = src.replace(/\s+/g, " ");
-  var low = flat.toLowerCase(), at = -1;
-  for (var i = 0; i < q.length && at < 0; i++) at = low.indexOf(q[i]);
+  var re = pattern(q), m = re ? re.exec(flat) : null, at = m ? m.index : -1;
   if (at < 0) return flat.slice(0, 160) + (flat.length > 160 ? "…" : "");
   var s = Math.max(0, at - 60);
   return (s > 0 ? "…" : "") + flat.slice(s, s + 180) + (s + 180 < flat.length ? "…" : "");
 }
 function Mark({ text, q }) {
-  if (!q.length) return text;
-  var re = new RegExp("(" + q.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")", "ig");
+  var re = pattern(q);
+  if (!re) return text;
   return String(text).split(re).map(function (part, i) {
     return i % 2 ? <mark key={i} style={{ background: tint("var(--yellow, #EAB308)", 35), color: "inherit", borderRadius: 3, padding: "0 1px" }}>{part}</mark> : <span key={i}>{part}</span>;
   });
@@ -149,7 +157,6 @@ export default function KnowledgeHub() {
   useEffect(function () { load(); }, [load]);
 
   var qw = useMemo(function () { return words(q); }, [q]);
-  var rawQ = useMemo(function () { return norm(q).split(" ").filter(Boolean); }, [q]);
   var results = useMemo(function () {
     if (!d) return [];
     return d.docs.map(function (doc) { var s = scoreDoc(doc, qw); return s ? Object.assign({ doc: doc }, s) : null; })
@@ -192,7 +199,11 @@ export default function KnowledgeHub() {
 
       {editing && <Editor doc={editing === "new" ? null : editing} categories={d.categories} post={post}
         onCancel={function () { setEditing(null); }}
-        onSaved={function (doc, warning) { setEditing(null); setNotice({ text: warning || "Saved “" + doc.title + "”.", warn: !!warning }); setOpenId(doc.id); load(); }} />}
+        onSaved={function (doc, warning) {
+          // Show the saved policy straight away; the reload (signed links) follows.
+          setD(function (cur) { return cur ? Object.assign({}, cur, { docs: cur.docs.filter(function (x) { return x.id !== doc.id; }).concat([doc]) }) : cur; });
+          setEditing(null); setNotice({ text: warning || "Saved “" + doc.title + "”.", warn: !!warning }); setOpenId(doc.id); load();
+        }} />}
 
       {!d.not_configured && !editing && (
         <>
@@ -222,18 +233,18 @@ export default function KnowledgeHub() {
             {results.length > 0 && <div style={{ display: "grid", gap: 8 }}>
               {results.map(function (r, i) {
                 var doc = r.doc, c = catOf(doc.category), on = openId === doc.id;
-                var snip = q ? snippet(doc, rawQ) : (doc.body ? snippet(doc, []) : "");
+                var snip = q ? snippet(doc, qw) : (doc.body ? snippet(doc, []) : "");
                 return <button key={doc.id} className="kh-row kh-in" onClick={function () { setOpenId(on ? null : doc.id); }} aria-expanded={on}
                   style={Object.assign({}, card, { animationDelay: Math.min(i, 12) * 30 + "ms", textAlign: "left", cursor: "pointer", padding: "12px 14px", display: "grid", gap: 5, fontFamily: "inherit", borderColor: on ? "var(--purple)" : "var(--border-light)", background: on ? "var(--bg-card-inner)" : "var(--bg-card)" })}>
                   <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    <span style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 14.5, flex: "1 1 auto" }}><Mark text={doc.title} q={rawQ} /></span>
+                    <span style={{ color: "var(--text-primary)", fontWeight: 800, fontSize: 14.5, flex: "1 1 auto" }}><Mark text={doc.title} q={qw} /></span>
                     {doc.path && <span style={{ fontSize: 10.5, fontWeight: 800, padding: "2px 7px", borderRadius: 6, background: tint("var(--red)", 12), color: "var(--red)" }}>PDF</span>}
                   </span>
                   <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11.5, color: "var(--text-secondary)" }}>
                     <span style={{ color: c.color, fontWeight: 700 }}>{c.icon} {c.label}</span><span>· updated {fmtDay(doc.updated_at)}</span>
                     {q && r.where !== "title" && <span>· found in {r.where === "pdf" ? "the PDF" : "the text"}</span>}
                   </span>
-                  {snip && !open && <span style={{ fontSize: 12.5, color: "var(--text-body)", lineHeight: 1.45 }}><Mark text={snip} q={rawQ} /></span>}
+                  {snip && !open && <span style={{ fontSize: 12.5, color: "var(--text-body)", lineHeight: 1.45 }}><Mark text={snip} q={qw} /></span>}
                 </button>;
               })}
             </div>}
