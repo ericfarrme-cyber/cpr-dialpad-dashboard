@@ -29,11 +29,22 @@
   function clean(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim(); }
   function money(s) { var n = parseFloat(String(s || "").replace(/[^\d.\-]/g, "")); return isFinite(n) ? n : null; }
   function mdy(d) { return String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getDate()).padStart(2, "0") + "/" + d.getFullYear(); }
+  // Every RepairQ read is bounded: one request that never answers once left a
+  // sweep "running" forever, with the filters not yet put back.
+  var FETCH_TIMEOUT_MS = 20000;
+  async function rq(url) {
+    var ctl = new AbortController();
+    var t = setTimeout(function () { ctl.abort(); }, FETCH_TIMEOUT_MS);
+    try { return await fetch(url, { credentials: "same-origin", signal: ctl.signal }); }
+    catch (e) { if (e && e.name === "AbortError") throw new Error("RepairQ did not answer within " + (FETCH_TIMEOUT_MS / 1000) + "s for " + url.split("?")[0]); throw e; }
+    finally { clearTimeout(t); }
+  }
   async function get(url) {
-    var r = await fetch(url, { credentials: "same-origin" });
+    var r = await rq(url);
     if (!r.ok) throw new Error("RepairQ answered " + r.status + " for " + url.split("?")[0]);
     return r.text();
   }
+
   function setProgress(p) { try { chrome.storage.local.set({ ftDamageSweepProgress: Object.assign({ at: Date.now() }, p) }); } catch (e) {} }
 
   // The store RepairQ is set to, from the header's location menu.
@@ -49,7 +60,12 @@
     var rows = doc.querySelectorAll("table.detail-view tr");
     for (var i = 0; i < rows.length; i++) {
       var th = rows[i].querySelector("th"), td = rows[i].querySelector("td");
-      if (th && td && clean(th.textContent) === label) return clean(td.textContent);
+      if (!th || !td || clean(th.textContent) !== label) continue;
+      // Long values (Notes) are cut to "Broke while opening devic..." in the cell;
+      // the whole text is on the popover link.
+      var pop = td.querySelector("[data-content]");
+      var v = clean(pop ? pop.getAttribute("data-content") : td.textContent);
+      return v === "-" ? "" : v;
     }
     return null;
   }
@@ -106,12 +122,12 @@
 
   async function restoreDefaults(anyCatalogHref, period) {
     try {
-      if (anyCatalogHref) await fetch(anyCatalogHref + "?" + new URLSearchParams(INV_DEFAULTS), { credentials: "same-origin" });
+      if (anyCatalogHref) await rq(anyCatalogHref + "?" + new URLSearchParams(INV_DEFAULTS));
       var now = new Date();
       var p = new URLSearchParams({ "filter[inventoryStatus]": STATUS_SOLD, "filter[inventory_date_from]": mdy(new Date(now.getFullYear(), now.getMonth(), 1)), "filter[inventory_date_to]": mdy(now) });
       var doc = parse(await get("/report/inventoryUsageDetail"));
       Array.from((doc.querySelector('[name="filter[location][]"]') || { options: [] }).options).forEach(function (o) { p.append("filter[location][]", o.value); });
-      await fetch("/report/inventoryUsageDetail?" + p, { credentials: "same-origin" });
+      await rq("/report/inventoryUsageDetail?" + p);
     } catch (e) { console.warn("[FT-damages] could not put RepairQ's filters back:", e); }
   }
 
@@ -126,17 +142,21 @@
     try {
       setProgress({ running: true, store: storeName, period: period, message: "Reading the Damaged report…" });
       var lines = await reportLines(period, opt.value);
-      var items = [], untraced = [], usedUnits = {};
+      var items = [], untraced = [], usedUnits = {}, misses = [];
       for (var i = 0; i < lines.length; i++) {
         var L = lines[i];
         setProgress({ running: true, store: storeName, period: period, done: i, total: lines.length, message: "Tracing " + (i + 1) + " of " + lines.length + ": " + L.catalog_item.slice(0, 60) });
         var found = [];
         if (L.href) {
           anyHref = anyHref || L.href;
-          var units = await damagedUnits(L.href);
+          // A part RepairQ will not show is left untraced (it keeps the report's
+          // cost, so the store still adds up) instead of failing the whole sweep.
+          var units = [];
+          try { units = await damagedUnits(L.href); } catch (e) { console.warn("[FT-damages]", e); misses.push(L.catalog_item); }
           for (var u = 0; u < units.length && u < MAX_UNITS_PER_LINE && found.length < L.qty; u++) {
             await sleep(PAUSE_MS);
-            var unit = await readUnit(units[u]);
+            var unit = null;
+            try { unit = await readUnit(units[u]); } catch (e) { console.warn("[FT-damages]", e); misses.push(L.catalog_item); continue; }
             if (!unit || usedUnits[unit.unit_id]) continue;
             if (!inMonth(unit.damaged_at, period)) continue;
             if (unit.location && /^CPR /.test(unit.location) && unit.location !== storeName) continue;
@@ -152,14 +172,14 @@
       var result = {
         id: store + "-" + period + "-" + Date.now(), status: "ready", period: period, store: store, location_name: storeName,
         report: { lines: lines.length, qty: lines.reduce(function (a, l) { return a + l.qty; }, 0), total: Math.round(total * 100) / 100 },
-        items: items, untraced: untraced, swept_at: new Date().toISOString(),
+        items: items, untraced: untraced, lookup_failures: misses.length, swept_at: new Date().toISOString(),
         extension_version: chrome.runtime.getManifest().version,
       };
       var got = await chrome.storage.local.get("ftDamageSweeps");
       var list = (got.ftDamageSweeps || []).filter(function (x) { return !(x.store === store && x.period === period && x.status === "ready"); });
       list.unshift(result);
       await chrome.storage.local.set({ ftDamageSweeps: list.slice(0, 12) });
-      setProgress({ running: false, store: storeName, period: period, ok: true, message: "Done: " + lines.length + " report lines, $" + result.report.total.toFixed(2) + ". Traced " + items.length + "; " + untraced.reduce(function (a, x) { return a + x.qty; }, 0) + " to name on the dashboard." });
+      setProgress({ running: false, store: storeName, period: period, ok: true, message: "Done: " + lines.length + " report lines, $" + result.report.total.toFixed(2) + ". Traced " + items.length + "; " + untraced.reduce(function (a, x) { return a + x.qty; }, 0) + " to name on the dashboard." + (misses.length ? " RepairQ did not answer " + misses.length + " lookup(s); those parts are untraced." : "") });
       return result;
     } finally {
       await restoreDefaults(anyHref, period);
