@@ -78,6 +78,7 @@ function sc(v, g, w) { return v >= g ? "var(--green)" : v >= w ? "var(--yellow)"
 import AdvancedRepairTrafficSummary from "@/components/AdvancedRepairTrafficSummary";
 import { cleaningCommissionApplies, NON_PHONE_BONUS_EMPLOYEE } from "@/lib/commission-rules";
 import ReviewAskCard from "@/components/ReviewAskCard";
+import MyDamages from "@/components/MyDamages";
 
 
 function matchName(empName, candidateName) {
@@ -1120,6 +1121,9 @@ export default function MyPerformanceTab({ auth, store }) {
     { id: "tickets", label: "My Tickets", icon: "\uD83C\uDFAB" },
     { id: "calls", label: "My Calls", icon: "\uD83D\uDCDE" },
     { id: "reviews", label: "Reviews", icon: "\u2B50" },
+    // Tech damages (Matt's Tech Damage Policy, 2026-12-30). Display only; tracking
+    // only in January -- nothing on this tab feeds the paycheck.
+    { id: "damages", label: "My Damages", icon: "\uD83E\uDDF0" },
     { id: "coaching", label: "Coaching", icon: "\uD83D\uDE80" },
   ];
 
@@ -3305,6 +3309,10 @@ export default function MyPerformanceTab({ auth, store }) {
       {/* ═══════════════════════════════════════════════ */}
       {/* ═══ COACHING (AI-POWERED) ═══ */}
       {/* ═══════════════════════════════════════════════ */}
+      {subTab === "damages" && (
+        <MyDamages auth={auth} name={viewAsEmployee || null} />
+      )}
+
       {subTab === "advanced" && (
         <div>
           <div style={{ marginBottom: 14, padding: "12px 16px", background: "#00D4FF0A", border: "1px solid #00D4FF33", borderRadius: 10 }}>
