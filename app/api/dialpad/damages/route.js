@@ -34,7 +34,7 @@ import { supabase } from "@/lib/supabase";
 import { isMissingTable } from "@/lib/constants";
 import { buildResolver, resolveNamePersonish } from "@/lib/roster-resolver";
 import { callerDuties } from "@/lib/duties-server";
-import { autoDecide, totalsByTech, parseRqTime, disputeOpen, EXCLUDE_REASONS, BRACKETS, PAY_EFFECT_FROM, DISPUTE_DAYS, SMALL_PART_MAX } from "@/lib/tech-damages";
+import { autoDecide, noteNames, totalsByTech, parseRqTime, disputeOpen, EXCLUDE_REASONS, BRACKETS, PAY_EFFECT_FROM, DISPUTE_DAYS, SMALL_PART_MAX } from "@/lib/tech-damages";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -95,7 +95,8 @@ export async function GET(request) {
     var sw = await supabase.from("damage_sweeps").select("*").eq("period", period).eq("store", store).order("swept_at", { ascending: false }).limit(1);
     if (sw.error && !isMissingTable(sw.error)) throw new Error("damage_sweeps: " + sw.error.message);
     var rm = await rosterMap();
-    var rows = q.data || [];
+    // Who the RepairQ note names, besides whoever marked it ("damaged by Luke on install").
+    var rows = (q.data || []).map(function (r) { return Object.assign(r, { note_names: noteNames(r.note, rm.list).filter(function (n) { return n !== r.damaged_by_name; }) }); });
     var live = rows.filter(function (r) { return !r.gone_from_report; });
     var sum = Math.round(live.reduce(function (a, r) { return a + Number(r.cost || 0); }, 0) * 100) / 100;
     var sweep = sw.data && sw.data[0] ? sw.data[0] : null;
@@ -144,7 +145,7 @@ export async function POST(request) {
         if (decision === "counts" && !tech) return json({ success: false, error: "Pick the technician it counts against." }, 400);
         var reason = decision === "excluded" ? (EXCLUDE_REASONS[body.exclude_reason] ? body.exclude_reason : null) : null;
         if (decision === "excluded" && !reason) return json({ success: false, error: "Say why it doesn't count." }, 400);
-        var upd = { technician: tech, decision: decision, exclude_reason: reason, decision_note: txt(body.note, 500), decided_by: decision ? by : null, decided_at: decision ? nowIso : null, updated_at: nowIso };
+        var upd = { technician: tech, decision: decision, exclude_reason: reason, decision_note: txt(body.note, 500), decided_by: (decision || tech) ? by : null, decided_at: (decision || tech) ? nowIso : null, updated_at: nowIso };
         var u = await supabase.from("tech_damages").update(upd).eq("id", id).select("*").single();
         if (u.error) throw new Error(u.error.message);
         return json({ success: true, row: u.data });
@@ -235,15 +236,28 @@ async function importSweep(s, who, by) {
   (ex.data || []).forEach(function (r) { if (r.unit_id) byUnit[r.unit_id] = r; if (r.line_key) byKey[r.line_key] = r; });
   var seen = {}, inserted = 0, refreshed = 0, nowIso = new Date().toISOString();
 
+  var eligibleSet = {};
+  rm.list.forEach(function (p) { if (p.bonus_eligible !== false) eligibleSet[p.name] = true; });
+  function first(raw, decideWith) {
+    return autoDecide(raw, decideWith.actor, decideWith.repairer, { named: noteNames(raw.note, rm.list), eligible: function (n) { return !!eligibleSet[n]; } });
+  }
   async function save(raw, existing, decideWith) {
     if (existing) {
       seen[existing.id] = true;
-      var u = await supabase.from("tech_damages").update(Object.assign({}, raw, { gone_from_report: false, updated_at: nowIso })).eq("id", existing.id);
+      var patch = Object.assign({}, raw, { gone_from_report: false, updated_at: nowIso });
+      // A row no person has touched (decided_by empty or "auto") takes the current
+      // first pass again, so a rule fix reaches rows already imported. Anything a
+      // person set is never changed.
+      if ((!existing.decided_by || existing.decided_by === "auto") && !existing.shared_at) {
+        var ad0 = first(raw, decideWith);
+        Object.assign(patch, { technician: ad0.technician, decision: ad0.decision, exclude_reason: ad0.exclude_reason || null, decided_by: ad0.decided_by, decided_at: ad0.decided_by ? (existing.decided_at || nowIso) : null });
+      }
+      var u = await supabase.from("tech_damages").update(patch).eq("id", existing.id);
       if (u.error) throw new Error(u.error.message);
       refreshed++;
       return;
     }
-    var ad = autoDecide(raw, decideWith.actor, decideWith.repairer);
+    var ad = first(raw, decideWith);
     var ins = await supabase.from("tech_damages").insert(Object.assign({}, raw, { period: period, store: store, source: "sweep", technician: ad.technician, decision: ad.decision, exclude_reason: ad.exclude_reason || null, decided_by: ad.decided_by, decided_at: ad.decided_by ? nowIso : null })).select("id").single();
     if (ins.error) throw new Error(ins.error.message);
     seen[ins.data.id] = true;

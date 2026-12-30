@@ -65,6 +65,8 @@ export default function TechDamages({ auth, store }) {
     catch (e) { setErr(e.message); }
   }, [auth, period, store]);
   useEffect(function () { setD(null); load(); }, [load]);
+  // A message about one store's import must not follow you to another store or month.
+  useEffect(function () { setMsg(null); }, [store, period]);
 
   if (err && !d) return <div role="alert" style={Object.assign({}, card, { color: "var(--red)" })}>Tech damages could not load: {err} <button onClick={load} style={btnS}>Retry</button></div>;
   if (!d) return <div style={Object.assign({}, card, { color: "var(--text-secondary)" })}>Loading tech damages…</div>;
@@ -144,11 +146,14 @@ function ImportPanel({ auth, d, onDone }) {
   var [ext, setExt] = useState(null); // null = not heard from yet
   var [sweeps, setSweeps] = useState([]);
   var [busy, setBusy] = useState(null);
+  var [importedIds] = useState(function () { return {}; });
   useEffect(function () {
     function on(e) {
       if (e.source !== window || !e.data || e.data.source !== "ft-extension") return;
       if (e.data.type === "hello") setExt({ version: e.data.version });
-      if (e.data.type === "damage-sweeps") { setExt({ version: e.data.version }); setSweeps(e.data.sweeps || []); }
+      // A poll answered before the extension recorded an import would put the
+      // sweep back on the list for a few seconds; imported ids stay filtered out.
+      if (e.data.type === "damage-sweeps") { setExt({ version: e.data.version }); setSweeps((e.data.sweeps || []).filter(function (x) { return !importedIds[x.id]; })); }
     }
     window.addEventListener("message", on);
     var ask = function () { window.postMessage({ source: "ft-dashboard", type: "get-damage-sweeps" }, window.location.origin); };
@@ -162,6 +167,7 @@ function ImportPanel({ auth, d, onDone }) {
     setBusy(s.id);
     try {
       var j = await call(auth, "/api/dialpad/damages", { action: "import", sweep: s });
+      importedIds[s.id] = true;
       window.postMessage({ source: "ft-dashboard", type: "mark-imported", id: s.id }, window.location.origin);
       setSweeps(function (xs) { return xs.filter(function (x) { return x.id !== s.id; }); });
       onDone("Imported " + sName(s.store) + " · " + monthLabel(s.period) + ": " + j.traced + " traced, " + j.untraced + " to name" + (j.marked_gone ? ", " + j.marked_gone + " earlier row(s) no longer in the report" : "") + ". RepairQ total " + usd(j.report_total) + ".");
@@ -241,6 +247,7 @@ function Row({ r, d, auth, names, reload, setMsg }) {
     setBusy(false);
   }
   var disagree = r.traced && r.ticket_repaired_by && r.damaged_by_name && r.ticket_repaired_by !== r.damaged_by_name;
+  var markerNoBonus = !!(d.roster || []).find(function (p) { return p.name === r.damaged_by_name && p.no_tech_bonus; });
   var chip = r.decision === "counts" ? ["Counts", "var(--red)"] : r.decision === "excluded" ? ["Doesn't count", "var(--text-secondary)"] : ["Needs a decision", "var(--orange)"];
   return (
     <tr>
@@ -249,7 +256,9 @@ function Row({ r, d, auth, names, reload, setMsg }) {
         {r.catalog_item}
         {r.item_type && <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 400 }}>{r.item_type}{r.source === "manual" ? " · added by hand" : !r.traced ? " · couldn't trace to a unit in RepairQ" : ""}</div>}
         {r.note && <div style={{ fontSize: 11.5, color: "var(--text-secondary)", fontWeight: 400, marginTop: 2 }}>Note: “{r.note}”</div>}
-        {disagree && <div style={{ fontSize: 11.5, color: "var(--orange)", fontWeight: 600, marginTop: 2 }}>Marked by {r.damaged_by_name}; the repair is {r.ticket_repaired_by}'s. Who caused it?</div>}
+        {(r.note_names || []).length > 0 && <div style={{ fontSize: 11.5, color: "var(--orange)", fontWeight: 600, marginTop: 2 }}>The note names {r.note_names.join(" and ")}; marked by {r.damaged_by_name || "someone else"}. Who caused it?</div>}
+        {!(r.note_names || []).length && disagree && <div style={{ fontSize: 11.5, color: "var(--orange)", fontWeight: 600, marginTop: 2 }}>Marked by {r.damaged_by_name}; the repair is {r.ticket_repaired_by}'s. Who caused it?</div>}
+        {!(r.note_names || []).length && !disagree && markerNoBonus && !r.decision && <div style={{ fontSize: 11.5, color: "var(--orange)", fontWeight: 600, marginTop: 2 }}>Marked by {r.damaged_by_name}, who isn't on the tech bonus. Who caused it?</div>}
         {r.dispute_status === "open" && <div style={{ fontSize: 11.5, color: "var(--orange)", fontWeight: 700, marginTop: 2 }}>Disputed by {r.disputed_by}</div>}
       </th>
       <td>{r.ticket_number ? <a href={"https://cpr.repairq.io/ticket/" + r.ticket_number} target="_blank" rel="noreferrer" style={{ color: "var(--cyan)", textDecoration: "none" }}>#{r.ticket_number}</a> : <span style={{ color: "var(--text-secondary)" }}>—</span>}</td>
