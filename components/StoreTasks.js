@@ -13,6 +13,7 @@
 // BEFORE buying, and the approver is told to message the person first.
 import { useEffect, useState, useCallback, useRef } from "react";
 import { STORES } from "@/lib/constants";
+import TechDamages from "@/components/TechDamages";
 
 var KEYS = ["fishers", "bloomington", "indianapolis"];
 function sName(k) { return k ? (STORES[k] ? STORES[k].name : k).replace("CPR ", "") : "—"; }
@@ -99,6 +100,8 @@ export default function StoreTasks({ auth, store }) {
       {d.waiting && d.waiting.length > 0 && <Approvals auth={auth} rows={d.waiting} reload={load} />}
       {d.store && <InventoryReport auth={auth} d={d} reload={load} />}
       {d.store && <Expenses auth={auth} d={d} reload={load} />}
+      {/* Tech damages (Matt's Tech Damage Policy, 2026-12-30) -- the store's inventory manager, the ARM and admins. Tracking only. */}
+      {d.store && d.can_work_store && <TechDamages auth={auth} store={d.store} />}
     </div>
   );
 }

@@ -279,3 +279,42 @@ listRunBtn.addEventListener("click", function() {
     });
   });
 });
+
+// ═══ TECH DAMAGES SWEEP ═══
+// The sweep runs in the RepairQ tab (damages.js) and can outlive this popup, so the
+// popup just starts it and shows the progress it writes to storage.
+(function () {
+  var sel = document.getElementById("damageMonth");
+  var btn = document.getElementById("damageBtn");
+  var out = document.getElementById("damageStatus");
+  if (!sel || !btn) return;
+  var now = new Date();
+  [0, 1].forEach(function (back) {
+    var d = new Date(now.getFullYear(), now.getMonth() - back, 1);
+    var v = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    var o = document.createElement("option");
+    o.value = v; o.textContent = d.toLocaleDateString(undefined, { month: "long", year: "numeric" }) + (back ? " (last month)" : " (this month)");
+    sel.appendChild(o);
+  });
+  function show(p) {
+    if (!p) { out.textContent = ""; return; }
+    var t = p.message || "";
+    if (p.running && p.total) t = (p.store ? p.store + " · " : "") + t;
+    out.textContent = t;
+    out.style.color = p.running ? "#FBBF24" : p.ok ? "#4ADE80" : (p.ok === false ? "#F87171" : "#6B6F78");
+    btn.disabled = !!p.running && Date.now() - (p.at || 0) < 120000;
+  }
+  chrome.storage.local.get("ftDamageSweepProgress", function (g) { show(g.ftDamageSweepProgress); });
+  chrome.storage.onChanged.addListener(function (ch) { if (ch.ftDamageSweepProgress) show(ch.ftDamageSweepProgress.newValue); });
+  btn.addEventListener("click", function () {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      var tab = tabs && tabs[0];
+      if (!tab || !/^https:\/\/cpr\.repairq\.io\//.test(tab.url || "")) { show({ ok: false, message: "Open a RepairQ page first, set to the store you want to sweep." }); return; }
+      chrome.tabs.sendMessage(tab.id, { action: "sweep_damages", period: sel.value }, function (res) {
+        if (chrome.runtime.lastError) { show({ ok: false, message: "Refresh the RepairQ page (F5) — the extension was updated — then try again." }); return; }
+        if (!res || !res.success) { show({ ok: false, message: (res && res.error) || "The sweep didn't start." }); return; }
+        show({ running: true, at: Date.now(), message: "Sweeping " + res.store + "… you can close this; it keeps going while the RepairQ tab is open." });
+      });
+    });
+  });
+})();

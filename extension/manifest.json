@@ -1,10 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Focused Technologies - Ticket Grader",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Grade RepairQ tickets for process compliance",
-  "permissions": ["activeTab", "storage", "tabs"],
-  "host_permissions": ["https://cpr.repairq.io/*"],
+  "permissions": [
+    "activeTab",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://cpr.repairq.io/*",
+    "https://cpr-dialpad-dashboard.vercel.app/*"
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
@@ -15,9 +22,24 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://cpr.repairq.io/*"],
-      "js": ["content.js"],
-      "css": ["content.css"]
+      "matches": [
+        "https://cpr.repairq.io/*"
+      ],
+      "js": [
+        "content.js",
+        "damages.js"
+      ],
+      "css": [
+        "content.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://cpr-dialpad-dashboard.vercel.app/*"
+      ],
+      "js": [
+        "bridge.js"
+      ]
     }
   ],
   "background": {
